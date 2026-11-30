@@ -49,3 +49,13 @@ input:focus::placeholder {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Mobile: keep taps from selecting UI chrome; maps still handle gestures */
+@media (max-width: 767px) {
+  body,
+  html,
+  #root {
+    overscroll-behavior: none;
+    touch-action: manipulation;
+  }
+}

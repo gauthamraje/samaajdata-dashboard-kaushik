@@ -257,6 +257,20 @@ const generateTextures = (map) => {
   if (!map.hasImage('icon-default')) map.addImage('icon-default', ctx.getImageData(0, 0, size, size));
 };
 
+const MOBILE_MQ = '(max-width: 767px)';
+function useIsMobile() {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia(MOBILE_MQ).matches : false
+  );
+  useEffect(() => {
+    const mq = window.matchMedia(MOBILE_MQ);
+    const onChange = () => setIsMobile(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return isMobile;
+}
+
 export default function App() {
   const mapRef = useRef(null);
   const mapInstance = useRef(null);
@@ -265,6 +279,8 @@ export default function App() {
   const markersRef = useRef({});
   const issueMarkersRef = useRef({});
   const markerClusterGroupRef = useRef(null);
+  const isMobile = useIsMobile();
+  const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
 
   // Auth & State Management
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -308,6 +324,31 @@ export default function App() {
   const [showCityDropdown, setShowCityDropdown] = useState(false);
   const searchTimeoutRef = useRef(null);
   const densitySettleGenRef = useRef(0);
+
+  const openMobileTab = (tab) => {
+    setActiveTab(tab);
+    if (isMobile) setMobilePanelOpen(true);
+  };
+
+  // Keep maps sized correctly when the mobile chrome opens/closes or compare toggles.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try { mapInstance.current?.resize(); } catch (_) {}
+      try { mapInstance2.current?.resize(); } catch (_) {}
+    }, 320);
+    return () => clearTimeout(t);
+  }, [isMobile, isComparing, mobilePanelOpen, activeViewport]);
+
+  useEffect(() => {
+    if (isMobile && isComparing) setMobilePanelOpen(true);
+  }, [isComparing, isMobile]);
+
+  useEffect(() => {
+    if (isMobile && selectedIssue) {
+      setActiveTab('problem');
+      setMobilePanelOpen(true);
+    }
+  }, [selectedIssue, isMobile]);
 
   const handleSearchInput = (e) => {
     const query = e.target.value;
@@ -1457,24 +1498,24 @@ export default function App() {
   };
 
   return (
-    <div className="flex flex-col h-screen w-screen bg-[#0A0A0A] overflow-hidden font-sans antialiased select-none text-white">
+    <div className={`flex flex-col h-screen w-screen bg-[#0A0A0A] overflow-hidden font-sans antialiased select-none text-white ${isMobile ? 'pb-16' : ''}`}>
       {/* --- TOP BAR --- */}
-      <nav className="h-[72px] px-6 flex items-center justify-between border-b border-zinc-800 bg-[#0A0A0A] z-[2000]">
-        <div className="flex items-center gap-4">
-          <h1 className="text-2xl font-black tracking-tighter text-white">SamaajData</h1>
+      <nav className="h-14 md:h-[72px] px-3 md:px-6 flex items-center justify-between gap-2 border-b border-zinc-800 bg-[#0A0A0A] z-[2000] shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          <h1 className="text-lg md:text-2xl font-black tracking-tighter text-white">SamaajData</h1>
         </div>
 
-        <div className="flex-1 max-w-2xl mx-12">
+        <div className="flex-1 max-w-2xl mx-1 md:mx-12 min-w-0">
           <div className="relative flex flex-col z-[3000]">
-            <div className="relative flex items-center h-10 bg-zinc-900 border border-zinc-800 rounded-lg focus-within:border-zinc-600 focus-within:bg-zinc-800 transition-colors">
+            <div className="relative flex items-center h-9 md:h-10 bg-zinc-900 border border-zinc-800 rounded-lg focus-within:border-zinc-600 focus-within:bg-zinc-800 transition-colors">
               {/* City Dropdown Button */}
-              <div className="relative h-full flex items-center border-r border-zinc-800">
+              <div className="relative h-full flex items-center border-r border-zinc-800 shrink-0">
                 <button
                   onClick={() => setShowCityDropdown(!showCityDropdown)}
-                  className="flex items-center gap-1.5 px-4 h-full text-[13px] font-medium text-zinc-300 hover:text-white transition-colors"
+                  className="flex items-center gap-1 px-2.5 md:px-4 h-full text-[12px] md:text-[13px] font-medium text-zinc-300 hover:text-white transition-colors"
                 >
                   <MapPin className="w-3.5 h-3.5" />
-                  {selectedCity.name}
+                  <span className="max-w-[72px] md:max-w-none truncate">{selectedCity.name}</span>
                   <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showCityDropdown ? 'rotate-180' : ''}`} />
                 </button>
 
@@ -1543,9 +1584,9 @@ export default function App() {
           </div>
         </div>
 
-        <div className="flex items-center gap-8">
+        <div className="flex items-center gap-3 md:gap-8 shrink-0">
           {/* ── ACTIVE NINJAS (coming soon) ── */}
-          <div className="relative flex items-center justify-end gap-3" ref={ninjaDropdownRef}>
+          <div className="relative hidden sm:flex items-center justify-end gap-3" ref={ninjaDropdownRef}>
             <button
               onClick={() => setNinjaDropdownOpen(v => !v)}
               className="flex items-center gap-3 focus:outline-none group"
@@ -1606,38 +1647,38 @@ export default function App() {
             </AnimatePresence>
           </div>
 
-          <div className="h-6 w-[1px] bg-zinc-800" />
+          <div className="h-6 w-[1px] bg-zinc-800 hidden sm:block" />
 
           {isLoggedIn ? (
             <motion.button
-              onClick={() => setActiveTab('profile')}
+              onClick={() => openMobileTab('profile')}
               initial={{ opacity: 0, x: 10 }}
               animate={{ opacity: 1, x: 0 }}
-              className="flex items-center gap-3 bg-zinc-900 border border-zinc-800 pl-2 pr-4 py-1.5 rounded-full hover:bg-zinc-800 transition-colors cursor-pointer shadow-sm hover:shadow-md"
+              className="flex items-center gap-3 bg-zinc-900 border border-zinc-800 pl-2 pr-2 md:pr-4 py-1.5 rounded-full hover:bg-zinc-800 transition-colors cursor-pointer shadow-sm hover:shadow-md"
             >
               <img
                 src="https://i.pravatar.cc/150?u=admin_arjun"
                 alt="Profile"
                 className="w-7 h-7 rounded-full border border-zinc-700 object-cover"
               />
-              <span className="text-xs font-bold text-zinc-300 tracking-wide">
+              <span className="text-xs font-bold text-zinc-300 tracking-wide hidden md:inline">
                 Arjun Kumar
               </span>
             </motion.button>
           ) : (
             <motion.button
               onClick={() => setShowLogin(true)}
-              className="px-9 py-2.5 bg-white text-black text-sm font-bold rounded-full flex items-center gap-2 hover:bg-zinc-200 transition-all"
+              className="px-4 md:px-9 py-2 md:py-2.5 bg-white text-black text-xs md:text-sm font-bold rounded-full flex items-center gap-2 hover:bg-zinc-200 transition-all"
             >
-              Login <ChevronRight className="w-4 h-4" strokeWidth={3} />
+              Login <ChevronRight className="w-4 h-4 hidden md:inline" strokeWidth={3} />
             </motion.button>
           )}
         </div>
       </nav>
 
-      <main className="flex-1 flex overflow-hidden">
-        {/* --- THIN SIDEBAR (GLOBAL NAVIGATION) --- */}
-        <aside className="relative w-[64px] border-r border-zinc-800 bg-[#0A0A0A] flex flex-col items-center py-6 gap-8 z-[2000] shrink-0">
+      <main className="flex-1 flex overflow-hidden relative">
+        {/* --- THIN SIDEBAR (GLOBAL NAVIGATION) — desktop only --- */}
+        <aside className="relative w-[64px] border-r border-zinc-800 bg-[#0A0A0A] hidden md:flex flex-col items-center py-6 gap-8 z-[2000] shrink-0">
           <div className="flex flex-col gap-6 items-center">
             <button
               onClick={() => setActiveTab('area')}
@@ -1689,8 +1730,31 @@ export default function App() {
           </div>
         </aside>
 
-        {/* --- LEFT COLUMN PANEL --- */}
-        <section className="w-[380px] border-r border-zinc-800 bg-[#121212] flex flex-col z-[1000] shrink-0 overflow-hidden relative">
+        {/* --- LEFT COLUMN PANEL (desktop) / BOTTOM SHEET (mobile) --- */}
+        <section
+          className={
+            isMobile
+              ? `fixed inset-x-0 bottom-16 z-[2000] h-[min(72vh,640px)] bg-[#121212] border-t border-zinc-800 rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.55)] flex flex-col overflow-hidden transition-transform duration-300 ease-out ${
+                  mobilePanelOpen ? 'translate-y-0' : 'translate-y-[calc(100%+5rem)] pointer-events-none'
+                }`
+              : 'w-[380px] border-r border-zinc-800 bg-[#121212] flex flex-col z-[1000] shrink-0 overflow-hidden relative'
+          }
+          aria-hidden={isMobile && !mobilePanelOpen}
+        >
+          {isMobile && (
+            <div className="relative flex items-center justify-end px-3 pt-3 pb-1 shrink-0">
+              <div className="absolute left-1/2 -translate-x-1/2 top-2 w-10 h-1 rounded-full bg-zinc-700" />
+              <button
+                type="button"
+                onClick={() => setMobilePanelOpen(false)}
+                aria-label="Close panel"
+                className="p-2 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+          <div className="flex-1 relative min-h-0 overflow-hidden">
           <AnimatePresence mode="wait">
             {activeTab === 'home' && (
               <motion.div
@@ -1842,6 +1906,7 @@ export default function App() {
               <UserProfile />
             )}
           </AnimatePresence>
+          </div>
         </section>
 
         {/* --- MAP ENGINE (Dual WebGL Architecture) --- */}
@@ -1849,16 +1914,24 @@ export default function App() {
           
           {/* Primary Viewport (Map 1) */}
           <motion.div 
-            className="relative h-full"
-            onMouseEnter={() => setActiveViewport('A')}
-            animate={{ width: isComparing ? '50%' : '100%' }}
+            className={isMobile && isComparing ? 'absolute inset-0' : 'relative h-full'}
+            onMouseEnter={() => !isMobile && setActiveViewport('A')}
+            animate={{
+              width: isComparing && !isMobile ? '50%' : '100%',
+              opacity: isMobile && isComparing && activeViewport !== 'A' ? 0 : 1,
+            }}
+            style={
+              isMobile && isComparing
+                ? { pointerEvents: activeViewport === 'A' ? 'auto' : 'none', zIndex: activeViewport === 'A' ? 2 : 1 }
+                : undefined
+            }
             transition={{ type: 'spring', bounce: 0, duration: 0.5, ease: "easeInOut" }}
           >
             <div ref={mapRef} className="absolute inset-0 z-0" style={{ width: '100%', height: '100%', display: 'block' }} />
             
-            {/* Primary Viewport Badge (only visible in comparison mode) */}
+            {/* Primary Viewport Badge (only visible in comparison mode on desktop) */}
             <AnimatePresence>
-              {isComparing && (
+              {isComparing && !isMobile && (
                 <motion.div 
                   initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }}
                   className="absolute bottom-6 left-1/2 -translate-x-1/2 px-5 py-2 rounded-full bg-white shadow-2xl z-[400] pointer-events-none"
@@ -1873,32 +1946,73 @@ export default function App() {
           <AnimatePresence>
             {isComparing && (
               <motion.div 
-                initial={{ width: '0%', opacity: 0 }}
-                animate={{ width: '50%', opacity: 1 }}
-                exit={{ width: '0%', opacity: 0 }}
+                initial={isMobile ? { opacity: 0 } : { width: '0%', opacity: 0 }}
+                animate={
+                  isMobile
+                    ? { opacity: activeViewport === 'B' ? 1 : 0 }
+                    : { width: '50%', opacity: 1 }
+                }
+                exit={isMobile ? { opacity: 0 } : { width: '0%', opacity: 0 }}
                 transition={{ type: 'spring', bounce: 0, duration: 0.5, ease: "easeInOut" }}
-                onMouseEnter={() => setActiveViewport('B')}
-                className="relative h-full flex-shrink-0 bg-[#0A0A0A]"
+                onMouseEnter={() => !isMobile && setActiveViewport('B')}
+                className={
+                  isMobile
+                    ? 'absolute inset-0 bg-[#0A0A0A]'
+                    : 'relative h-full flex-shrink-0 bg-[#0A0A0A]'
+                }
+                style={
+                  isMobile
+                    ? { pointerEvents: activeViewport === 'B' ? 'auto' : 'none', zIndex: activeViewport === 'B' ? 2 : 1 }
+                    : undefined
+                }
               >
-                {/* Thick Divider with Compare Icon */}
-                <div className="absolute top-0 bottom-0 left-0 w-[2px] bg-white z-[500] pointer-events-none">
-                  <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 bg-white rounded-full flex items-center justify-center shadow-2xl">
-                     <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#000000" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"/><path d="m15 9 6-6"/></svg>
+                {/* Thick Divider with Compare Icon — desktop only */}
+                {!isMobile && (
+                  <div className="absolute top-0 bottom-0 left-0 w-[2px] bg-white z-[500] pointer-events-none">
+                    <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 bg-white rounded-full flex items-center justify-center shadow-2xl">
+                       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#000000" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"/><path d="m15 9 6-6"/></svg>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 <div ref={mapRef2} className="absolute inset-0 z-0" style={{ width: '100%', height: '100%', display: 'block' }} />
                 
-                {/* Secondary Viewport Badge */}
-                <div className="absolute bottom-6 left-1/2 -translate-x-1/2 px-5 py-2 rounded-full bg-white shadow-2xl z-[400] pointer-events-none">
-                  <span className="text-xs font-black tracking-widest uppercase text-black">Region B</span>
-                </div>
+                {/* Secondary Viewport Badge — desktop only */}
+                {!isMobile && (
+                  <div className="absolute bottom-6 left-1/2 -translate-x-1/2 px-5 py-2 rounded-full bg-white shadow-2xl z-[400] pointer-events-none">
+                    <span className="text-xs font-black tracking-widest uppercase text-black">Region B</span>
+                  </div>
+                )}
               </motion.div>
             )}
           </AnimatePresence>
 
+          {/* Mobile A/B region toggle for Civic Pulse */}
+          {isMobile && isComparing && (
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[650] flex items-center rounded-full border border-zinc-700 bg-black/85 backdrop-blur-md p-1 shadow-2xl">
+              <button
+                type="button"
+                onClick={() => setActiveViewport('A')}
+                className={`px-4 py-1.5 rounded-full text-[11px] font-black tracking-widest uppercase transition-colors ${
+                  activeViewport === 'A' ? 'bg-blue-500 text-white' : 'text-zinc-400'
+                }`}
+              >
+                Region A
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveViewport('B')}
+                className={`px-4 py-1.5 rounded-full text-[11px] font-black tracking-widest uppercase transition-colors ${
+                  activeViewport === 'B' ? 'bg-purple-500 text-white' : 'text-zinc-400'
+                }`}
+              >
+                Region B
+              </button>
+            </div>
+          )}
+
           {/* Zoom controls — act on the viewport under the cursor in compare mode */}
-          <div className="absolute bottom-28 right-6 z-[600] flex flex-col rounded-2xl overflow-hidden border border-zinc-700 bg-black/80 backdrop-blur-md shadow-2xl">
+          <div className={`absolute right-3 md:right-6 z-[600] flex flex-col rounded-2xl overflow-hidden border border-zinc-700 bg-black/80 backdrop-blur-md shadow-2xl ${isMobile ? 'bottom-4' : 'bottom-28'}`}>
             <button
               onClick={() => (isComparing && activeViewport === 'B' ? mapInstance2.current : mapInstance.current)?.zoomIn()}
               title="Zoom in"
@@ -1919,7 +2033,7 @@ export default function App() {
           </div>
 
           {/* Map Filters Overlay — z-[600] ensures dropdown outranks OmniSearch */}
-          <div className="absolute top-6 left-6 z-[600] flex flex-wrap items-center gap-2 max-w-[calc(100%-3rem)]">
+          <div className={`absolute z-[600] flex flex-wrap items-center gap-2 ${isMobile ? 'top-3 left-3 right-3 max-w-none' : 'top-6 left-6 max-w-[calc(100%-3rem)]'} ${isMobile && isComparing ? 'mt-10' : ''}`}>
             {/* Dataset filter: categories → subcategories, built from the data */}
             <div className="relative" ref={datasetDropdownRef}>
               <button
@@ -1942,7 +2056,7 @@ export default function App() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 10, scale: 0.95 }}
                     transition={{ duration: 0.15 }}
-                    className="absolute top-full mt-2 left-0 w-[320px] max-h-[560px] bg-[#121212] border border-zinc-800 rounded-xl shadow-2xl overflow-hidden z-[700] flex flex-col"
+                    className="absolute top-full mt-2 left-0 w-[min(320px,calc(100vw-1.5rem))] max-h-[min(560px,70vh)] bg-[#121212] border border-zinc-800 rounded-xl shadow-2xl overflow-hidden z-[700] flex flex-col"
                   >
                     <div className="px-3 pt-3 pb-2">
                       <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-700">
@@ -2063,7 +2177,7 @@ export default function App() {
                   className="flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-full text-xs font-medium bg-black/80 backdrop-blur-md text-zinc-200 border border-zinc-700"
                 >
                   <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: colorForName(cat, ISSUE_CONFIG) }} />
-                  <span className="truncate max-w-[180px]">{label}</span>
+                  <span className="truncate max-w-[120px] md:max-w-[180px]">{label}</span>
                   <button
                     onClick={() => setDatasetFilters(prev => prev.filter(k => k !== key))}
                     title={`Remove ${label}`}
@@ -2107,7 +2221,7 @@ export default function App() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 10, scale: 0.95 }}
                     transition={{ duration: 0.15 }}
-                    className="absolute top-full mt-2 left-0 w-[300px] max-h-[560px] bg-[#121212] border border-zinc-800 rounded-xl shadow-2xl overflow-hidden z-[700] flex flex-col"
+                    className="absolute top-full mt-2 left-0 w-[min(300px,calc(100vw-1.5rem))] max-h-[min(560px,70vh)] bg-[#121212] border border-zinc-800 rounded-xl shadow-2xl overflow-hidden z-[700] flex flex-col"
                   >
                     {/* Search Input */}
                     <div className="px-3 pt-3 pb-2">
@@ -2243,8 +2357,8 @@ export default function App() {
 
 
           <AnimatePresence>
-            {/* OmniSearch hidden when filter dropdown is open — avoids all stacking context fights */}
-            {activeTab !== 'assistant' && !isComparing && !dropdownOpen && !datasetDropdownOpen && (
+            {/* OmniSearch: desktop only — mobile uses bottom-nav AI tab */}
+            {!isMobile && activeTab !== 'assistant' && !isComparing && !dropdownOpen && !datasetDropdownOpen && (
               <OmniSearch
                 onExpand={() => {
                   setPendingQuery('');
@@ -2260,6 +2374,41 @@ export default function App() {
         </div>
       </main>
 
+      {/* --- MOBILE BOTTOM NAV --- */}
+      {isMobile && (
+        <nav className="fixed bottom-0 inset-x-0 z-[2100] h-16 bg-[#0A0A0A]/95 backdrop-blur-md border-t border-zinc-800 flex items-stretch justify-around px-1 pb-[env(safe-area-inset-bottom)]">
+          {[
+            { id: 'area', label: 'Explore', Icon: MapIcon },
+            { id: 'problem', label: 'Issues', Icon: AlertCircle },
+            { id: 'assistant', label: 'AI', Icon: Sparkles },
+            { id: 'home', label: 'About', Icon: Info },
+            { id: 'profile', label: 'Profile', Icon: Settings },
+          ].map(({ id, label, Icon }) => {
+            const active = activeTab === id && mobilePanelOpen;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  if (activeTab === id && mobilePanelOpen) setMobilePanelOpen(false);
+                  else openMobileTab(id);
+                }}
+                className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold tracking-wide ${
+                  active
+                    ? id === 'assistant'
+                      ? 'text-emerald-400'
+                      : 'text-white'
+                    : 'text-zinc-500'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                {label}
+              </button>
+            );
+          })}
+        </nav>
+      )}
+
       {/* Toast Notification */}
       <AnimatePresence>
         {toastMessage && (
@@ -2267,7 +2416,7 @@ export default function App() {
             initial={{ opacity: 0, y: 50, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, scale: 0.9, y: 20 }}
-            className="fixed bottom-10 left-1/2 -translate-x-1/2 bg-zinc-900 border border-zinc-700 text-white px-6 py-3 rounded-full shadow-2xl z-[4000] flex items-center gap-3"
+            className={`fixed left-1/2 -translate-x-1/2 bg-zinc-900 border border-zinc-700 text-white px-6 py-3 rounded-full shadow-2xl z-[4000] flex items-center gap-3 ${isMobile ? 'bottom-20' : 'bottom-10'}`}
           >
             <Lock className="w-4 h-4 text-zinc-400" />
             <span className="text-sm font-medium">{toastMessage}</span>

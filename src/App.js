@@ -271,6 +271,42 @@ function useIsMobile() {
   return isMobile;
 }
 
+const formatChipMetric = (n) => {
+  if (!n || n === 0) return '0';
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (n >= 10_000) return `${Math.round(n / 1_000)}K`;
+  return n.toLocaleString();
+};
+
+// Same asset/issue split as Area Intelligence — for the mobile map status chip.
+const summarizeViewportMetrics = (issues = [], resolvedIssueIds = []) => {
+  let totalAssets = 0;
+  let totalChallenges = 0;
+  issues.forEach((issue) => {
+    if (resolvedIssueIds.includes(issue.id)) return;
+    if (issue.subcategory === 'Action' || issue.type === 'Action') return;
+    if (String(issue.type || '').toLowerCase().includes('ninja')) return;
+    if (String(issue.subcategory || '').toLowerCase().includes('ninja')) return;
+    const type = issue.subcategory || issue.type || issue.category || 'Unknown';
+    const category = issue.category === 'Cluster Aggregate'
+      ? (['Trees', 'Toilets', 'Water', 'Health'].includes(type) ? 'Climate' : 'Other')
+      : (issue.category || 'Other');
+    const count = issue.count || 1;
+    if (
+      category === 'Climate' ||
+      category === 'Public Infra' ||
+      category === 'Public Infrastructure' ||
+      category === 'Water' ||
+      ['Trees', 'Toilets'].includes(type)
+    ) {
+      totalAssets += count;
+    } else {
+      totalChallenges += count;
+    }
+  });
+  return { totalAssets, totalChallenges };
+};
+
 export default function App() {
   const mapRef = useRef(null);
   const mapInstance = useRef(null);
@@ -1497,6 +1533,8 @@ export default function App() {
     return null;
   };
 
+  const mobileViewportMetrics = summarizeViewportMetrics(activeAreaIssues, resolvedIssueIds);
+
   return (
     <div className={`flex flex-col h-screen w-screen bg-[#0A0A0A] overflow-hidden font-sans antialiased select-none text-white ${isMobile ? 'pb-16' : ''}`}>
       {/* --- TOP BAR --- */}
@@ -2009,6 +2047,32 @@ export default function App() {
                 Region B
               </button>
             </div>
+          )}
+
+          {/* Mobile viewport status chip — same Assets/Issues signal as desktop Area Intelligence */}
+          {isMobile && !mobilePanelOpen && (
+            <button
+              type="button"
+              onClick={() => openMobileTab('area')}
+              aria-label={`Area status: ${mobileViewportMetrics.totalAssets} assets, ${mobileViewportMetrics.totalChallenges} issues. Open Area Intelligence.`}
+              className="absolute left-3 bottom-4 z-[600] flex items-center gap-3 pl-3.5 pr-3 py-2.5 rounded-2xl bg-black/85 backdrop-blur-md border border-zinc-700 shadow-2xl active:scale-[0.98] transition-transform"
+            >
+              <div className="flex flex-col items-start">
+                <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-500 leading-none mb-1">Assets</span>
+                <span className="text-sm font-bold text-emerald-400 leading-none tabular-nums">{formatChipMetric(mobileViewportMetrics.totalAssets)}</span>
+              </div>
+              <div className="w-px h-7 bg-zinc-700" />
+              <div className="flex flex-col items-start">
+                <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-500 leading-none mb-1">Issues</span>
+                <span className={`text-sm font-bold leading-none tabular-nums ${mobileViewportMetrics.totalChallenges > 0 ? 'text-amber-400' : 'text-zinc-300'}`}>
+                  {formatChipMetric(mobileViewportMetrics.totalChallenges)}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 pl-1">
+                <span className={`w-1.5 h-1.5 rounded-full ${mobileViewportMetrics.totalChallenges > 0 ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
+              </div>
+            </button>
           )}
 
           {/* Zoom controls — act on the viewport under the cursor in compare mode */}

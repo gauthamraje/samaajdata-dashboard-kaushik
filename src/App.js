@@ -55,6 +55,8 @@ import VerificationFilter, { VerificationFilterChips } from './components/Verifi
 import { VERIFICATION_FILTER, withVerificationParam, readVerificationParam, verificationSuffix } from './config/verificationFilter';
 import ClaudeConnectPanel from './components/ClaudeConnectPanel';
 import UserProfile from './components/UserProfile';
+import NukkadWardOverlay from './components/NukkadWardOverlay';
+import WardPickCard from './components/WardPickCard';
 
 // Dataset filters come from the data (/api/tiles/filters), never from a hardcoded list.
 // A selection key is "<category>::<subcategory>", or "<category>::*" for a whole category
@@ -355,6 +357,11 @@ export default function App() {
   const [regionBData, setRegionBData] = useState({ issues: [], actions: [], counts: {}, total: 0, filters: { categories: [], actionTypes: [] } });
   const [ninjaDropdownOpen, setNinjaDropdownOpen] = useState(false);
   const ninjaDropdownRef = useRef(null);
+
+  // Ward pick (empty-map tap) → Nukkad overlay
+  const [pickedPoint, setPickedPoint] = useState(null); // { lat, lng, map: 'A'|'B' }
+  const [nukkadOverlay, setNukkadOverlay] = useState(null); // { lat, lng, mode: 'centre'|'pin' }
+  const mapPointerDownRef = useRef({ A: null, B: null });
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
@@ -912,13 +919,27 @@ export default function App() {
           }
         });
 
-        // Click outside clears spiderfy ring
+        ensureWardPickLayer(mapInstance.current);
+
+        const recordPointerDownA = (e) => {
+          if (e.point) mapPointerDownRef.current.A = { x: e.point.x, y: e.point.y };
+        };
+        mapInstance.current.on('mousedown', recordPointerDownA);
+        mapInstance.current.on('touchstart', recordPointerDownA);
+
+        // Empty map: clear spiderfy + pick ward pin (ignore drags / marker hits)
         mapInstance.current.on('click', (e) => {
-          const features = mapInstance.current.queryRenderedFeatures(e.point, { layers: ['clusters', 'spider-points-layer', 'unclustered-point', 'unclustered-action-symbol'] });
+          const layers = interactiveMapLayers(mapInstance.current);
+          const features = layers.length
+            ? mapInstance.current.queryRenderedFeatures(e.point, { layers })
+            : [];
           if (features.length === 0) {
             if (mapInstance.current.getSource('spider-legs')) {
               mapInstance.current.getSource('spider-legs').setData({ type: 'FeatureCollection', features: [] });
               mapInstance.current.getSource('spider-points').setData({ type: 'FeatureCollection', features: [] });
+            }
+            if (!wasMapDrag('A', e.point)) {
+              handleEmptyMapPick('A', e.lngLat);
             }
           }
         });
@@ -1311,13 +1332,27 @@ export default function App() {
           }
         });
 
-        // Click outside clears spiderfy ring
+        ensureWardPickLayer(mapInstance2.current);
+
+        const recordPointerDownB = (e) => {
+          if (e.point) mapPointerDownRef.current.B = { x: e.point.x, y: e.point.y };
+        };
+        mapInstance2.current.on('mousedown', recordPointerDownB);
+        mapInstance2.current.on('touchstart', recordPointerDownB);
+
+        // Empty map: clear spiderfy + pick ward pin (ignore drags / marker hits)
         mapInstance2.current.on('click', (e) => {
-          const features = mapInstance2.current.queryRenderedFeatures(e.point, { layers: ['clusters-2', 'spider-points-layer', 'unclustered-point', 'unclustered-action-symbol-2'] });
+          const layers = interactiveMapLayers(mapInstance2.current);
+          const features = layers.length
+            ? mapInstance2.current.queryRenderedFeatures(e.point, { layers })
+            : [];
           if (features.length === 0) {
             if (mapInstance2.current.getSource('spider-legs')) {
               mapInstance2.current.getSource('spider-legs').setData({ type: 'FeatureCollection', features: [] });
               mapInstance2.current.getSource('spider-points').setData({ type: 'FeatureCollection', features: [] });
+            }
+            if (!wasMapDrag('B', e.point)) {
+              handleEmptyMapPick('B', e.lngLat);
             }
           }
         });
@@ -1554,6 +1589,112 @@ export default function App() {
     }
     return null;
   };
+
+  const ensureWardPickLayer = (map) => {
+    if (!map || map.getSource('ward-pick')) return;
+    map.addSource('ward-pick', {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [] },
+    });
+    map.addLayer({
+      id: 'ward-pick-halo',
+      type: 'circle',
+      source: 'ward-pick',
+      paint: {
+        'circle-radius': 18,
+        'circle-color': '#f97316',
+        'circle-opacity': 0.28,
+      },
+    });
+    map.addLayer({
+      id: 'ward-pick-point',
+      type: 'circle',
+      source: 'ward-pick',
+      paint: {
+        'circle-radius': 7,
+        'circle-color': '#f97316',
+        'circle-stroke-width': 2,
+        'circle-stroke-color': '#ffffff',
+      },
+    });
+  };
+
+  const interactiveMapLayers = (map, extra = []) => {
+    const candidates = [
+      'clusters',
+      'clusters-2',
+      'spider-points-layer',
+      'unclustered-point',
+      'unclustered-action-symbol',
+      'unclustered-action-symbol-2',
+      ...extra,
+    ];
+    return candidates.filter((id) => map.getLayer(id));
+  };
+
+  const wasMapDrag = (mapKey, point) => {
+    const down = mapPointerDownRef.current[mapKey];
+    mapPointerDownRef.current[mapKey] = null;
+    if (!down || !point) return false;
+    const dx = point.x - down.x;
+    const dy = point.y - down.y;
+    return dx * dx + dy * dy > 64; // ~8px
+  };
+
+  const handleEmptyMapPick = (mapKey, lngLat) => {
+    setPickedPoint({
+      lat: lngLat.lat,
+      lng: lngLat.lng,
+      map: mapKey,
+    });
+  };
+
+  const openWardAtMapCentre = () => {
+    const center = getMapCenter(activeViewport === 'B' && isComparing ? 'B' : 'A');
+    if (!center) return;
+    setPickedPoint(null);
+    setNukkadOverlay({
+      lat: center.lat,
+      lng: center.lng,
+      mode: 'centre',
+    });
+  };
+
+  const openWardAtPin = () => {
+    if (!pickedPoint) return;
+    setNukkadOverlay({
+      lat: pickedPoint.lat,
+      lng: pickedPoint.lng,
+      mode: 'pin',
+    });
+  };
+
+  // Keep orange pin in sync with pickedPoint
+  useEffect(() => {
+    const sync = (map, mapKey) => {
+      if (!map?.getSource('ward-pick')) return;
+      const show = pickedPoint && pickedPoint.map === mapKey;
+      map.getSource('ward-pick').setData({
+        type: 'FeatureCollection',
+        features: show
+          ? [{
+              type: 'Feature',
+              geometry: {
+                type: 'Point',
+                coordinates: [pickedPoint.lng, pickedPoint.lat],
+              },
+            }]
+          : [],
+      });
+    };
+    sync(mapInstance.current, 'A');
+    sync(mapInstance2.current, 'B');
+  }, [pickedPoint]);
+
+  // Clear pin when an issue is selected
+  useEffect(() => {
+    if (selectedIssue) setPickedPoint(null);
+  }, [selectedIssue]);
 
   const mobileViewportMetrics = summarizeViewportMetrics(activeAreaIssues, resolvedIssueIds);
 
@@ -1876,6 +2017,7 @@ export default function App() {
                       console.error("Failed to fetch point data", err);
                     }
                   }}
+                  onWardInfo={openWardAtMapCentre}
                 />
               )}
 
@@ -2068,8 +2210,18 @@ export default function App() {
             </div>
           )}
 
+          <AnimatePresence>
+            {pickedPoint && !nukkadOverlay && (
+              <WardPickCard
+                isMobile={isMobile}
+                onSeeWard={openWardAtPin}
+                onClose={() => setPickedPoint(null)}
+              />
+            )}
+          </AnimatePresence>
+
           {/* Mobile viewport status chip — same Assets/Issues signal as desktop Area Intelligence */}
-          {isMobile && !mobilePanelOpen && (
+          {isMobile && !mobilePanelOpen && !pickedPoint && (
             <button
               type="button"
               onClick={() => openMobileTab('area')}
@@ -2529,6 +2681,19 @@ export default function App() {
               Login
             </button>
           </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {nukkadOverlay && (
+          <NukkadWardOverlay
+            key="nukkad-ward"
+            lat={nukkadOverlay.lat}
+            lng={nukkadOverlay.lng}
+            mode={nukkadOverlay.mode}
+            isMobile={isMobile}
+            onClose={() => setNukkadOverlay(null)}
+          />
         )}
       </AnimatePresence>
 

@@ -31,4 +31,16 @@ export function claudeAskUrl(question) {
   return `https://claude.ai/new?q=${encodeURIComponent(prompt)}`;
 }
 
+// Nukkad ward page — uses `long` (not lng) to match their query API.
+export const NUKKAD_WARD_BASE =
+  process.env.REACT_APP_NUKKAD_WARD_URL || 'https://nukkad.s1d.me/ward';
+
+export function nukkadWardUrl(lat, lng) {
+  const params = new URLSearchParams({
+    lat: String(lat),
+    long: String(lng),
+  });
+  return `${NUKKAD_WARD_BASE}?${params.toString()}`;
+}
+
 export default API_BASE;

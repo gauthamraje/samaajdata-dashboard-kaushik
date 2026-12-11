@@ -186,7 +186,7 @@ const RegionSearchInput = ({ region, panToRegion, getMapCenter, mapCenter }) => 
   );
 };
 
-export default function AreaIntelligence({ activeAreaIssues, activeAreaActions = [], activeActionFiltersList = { categories: [], actionTypes: [] }, regionAData, regionBData, impactFilter, setImpactFilter, actionTypeFilter, setActionTypeFilter, ISSUE_CONFIG, setActiveFilters, panToRegion, getMapCenter, mapCenters, onVerifyIssue, resolvedIssueIds = [], isComparing, setIsComparing, onIssueSelect }) {
+export default function AreaIntelligence({ activeAreaIssues, activeAreaActions = [], activeActionFiltersList = { categories: [], actionTypes: [] }, regionAData, regionBData, impactFilter, setImpactFilter, actionTypeFilter, setActionTypeFilter, ISSUE_CONFIG, setActiveFilters, panToRegion, getMapCenter, mapCenters, onVerifyIssue, resolvedIssueIds = [], isComparing, setIsComparing, onIssueSelect, onWardInfo }) {
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showImpactFeed, setShowImpactFeed] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -458,6 +458,16 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
               >
                 + Compare Areas
               </button>
+
+              {typeof onWardInfo === 'function' && (
+                <button
+                  type="button"
+                  onClick={onWardInfo}
+                  className="w-full min-h-[44px] rounded-lg border-2 border-orange-400 bg-transparent text-zinc-100 font-semibold text-sm hover:bg-orange-400/10 active:scale-[0.98] transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
+                >
+                  Ward info
+                </button>
+              )}
 
               {/* Vercel-Style Metric Card */}
               <div className="flex flex-col p-5 rounded-[16px] bg-[#121212] border border-[#27272a] shadow-lg">

@@ -51,7 +51,7 @@ import AreaIntelligence from './components/AreaIntelligence';
 import ActionEngine from './components/ActionEngine';
 
 import OmniSearch from './components/OmniSearch';
-import AssistantComingSoon from './components/AssistantComingSoon';
+import ClaudeConnectPanel from './components/ClaudeConnectPanel';
 import UserProfile from './components/UserProfile';
 
 // Dataset filters come from the data (/api/tiles/filters), never from a hardcoded list.
@@ -343,7 +343,6 @@ export default function App() {
   const [datasetSearch, setDatasetSearch] = useState('');
   const [expandedCategories, setExpandedCategories] = useState([]);
   const datasetDropdownRef = useRef(null);
-  const [pendingQuery, setPendingQuery] = useState('');
   const [isComparing, setIsComparing] = useState(false);
   const [activeViewport, setActiveViewport] = useState('A');
   const [mapCenters, setMapCenters] = useState({ A: null, B: null });
@@ -1937,7 +1936,7 @@ export default function App() {
 
 
             {activeTab === 'assistant' && (
-              <AssistantComingSoon initialQuery={pendingQuery} />
+              <ClaudeConnectPanel />
             )}
 
             {activeTab === 'profile' && (
@@ -2425,11 +2424,9 @@ export default function App() {
             {!isMobile && activeTab !== 'assistant' && !isComparing && !dropdownOpen && !datasetDropdownOpen && (
               <OmniSearch
                 onExpand={() => {
-                  setPendingQuery('');
                   setActiveTab('assistant');
                 }}
-                onSend={(query) => {
-                  setPendingQuery(query);
+                onSend={() => {
                   setActiveTab('assistant');
                 }}
               />

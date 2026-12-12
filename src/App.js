@@ -1504,12 +1504,31 @@ export default function App() {
             });
           }
 
+          // Compare Areas v1 scorecard (bbox metrics); only needed while comparing
+          let compareMetrics = null;
+          let compareLoading = false;
+          if (isComparing) {
+            compareLoading = true;
+            try {
+              const mRes = await fetch(
+                `${API_BASE}/api/compare/metrics?west=${w}&south=${s}&east=${e}&north=${n}`
+              );
+              if (mRes.ok) compareMetrics = await mRes.json();
+            } catch (mErr) {
+              console.error('Compare metrics error:', mErr);
+            } finally {
+              compareLoading = false;
+            }
+          }
+
           const regionState = {
             issues: Array.from(visibleIssuesMap.values()),
             actions: data.actions || [],
             counts: data.counts || {},
             total: data.total || 0,
-            filters: data.filters || { categories: [], actionTypes: [], topics: [] }
+            filters: data.filters || { categories: [], actionTypes: [], topics: [] },
+            compareMetrics,
+            compareLoading
           };
 
           if (regionKey === 'A') setRegionAData(regionState);

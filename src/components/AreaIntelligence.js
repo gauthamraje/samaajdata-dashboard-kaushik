@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Target, CheckCircle2, Sparkles, ArrowLeft, ChevronDown, Search, Loader2, User, Zap, Check } from 'lucide-react';
+import { Target, CheckCircle2, Sparkles, ArrowLeft, ChevronDown, Search, Loader2, User, Zap, Check, ChevronRight, MapPin } from 'lucide-react';
 import AreaComparison from './AreaComparison';
+import API_BASE from '../config';
 
 // Google-tier smart number formatter — preserves granularity below 10K
 const formatMetric = (n) => {
@@ -9,6 +10,18 @@ const formatMetric = (n) => {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
   if (n >= 10_000) return `${Math.round(n / 1_000)}K`;
   return n.toLocaleString();
+};
+
+const PLACE_CATEGORIES = new Set([
+  'Climate', 'Public Infra', 'Public Infrastructure', 'Infrastructure',
+  'Water', 'Education', 'Health', 'Health & Wellness',
+]);
+const PLACE_TYPES = new Set(['Trees', 'Toilets', 'Water', 'Health', 'Schools', 'School']);
+
+const isPlaceBucket = (category, type) => {
+  if (PLACE_CATEGORIES.has(category)) return true;
+  if (PLACE_TYPES.has(type)) return true;
+  return /school|phc|hospital|clinic|toilet|park|library|college|anganwadi/i.test(String(type || ''));
 };
 
 
@@ -186,12 +199,13 @@ const RegionSearchInput = ({ region, panToRegion, getMapCenter, mapCenter }) => 
   );
 };
 
-export default function AreaIntelligence({ activeAreaIssues, activeAreaActions = [], activeActionFiltersList = { categories: [], actionTypes: [] }, regionAData, regionBData, impactFilter, setImpactFilter, actionTypeFilter, setActionTypeFilter, ISSUE_CONFIG, setActiveFilters, panToRegion, getMapCenter, mapCenters, onVerifyIssue, resolvedIssueIds = [], isComparing, setIsComparing, onIssueSelect }) {
+export default function AreaIntelligence({ activeAreaIssues, activeAreaActions = [], activeActionFiltersList = { categories: [], actionTypes: [] }, regionAData, regionBData, impactFilter, setImpactFilter, actionTypeFilter, setActionTypeFilter, ISSUE_CONFIG, setActiveFilters, panToRegion, getMapCenter, getMapBounds, mapCenters, onVerifyIssue, resolvedIssueIds = [], isComparing, setIsComparing, onIssueSelect, onWardInfo }) {
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showImpactFeed, setShowImpactFeed] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [activeCategory, setActiveCategory] = useState('Safety');
   const [exploredRegion, setExploredRegion] = useState(null);
+  const [placesList, setPlacesList] = useState(null); // { type, kind, items, total, truncated, loading, error }
 
   useEffect(() => {
     if (!isComparing) setExploredRegion(null);
@@ -206,6 +220,35 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
 
   const scrollToRef = (ref) => ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
+  const openTypeList = async (type) => {
+    const bounds = typeof getMapBounds === 'function' ? getMapBounds(exploredRegion === 'B' ? 'B' : 'A') : null;
+    if (!bounds) return;
+    setPlacesList({ type, items: [], total: 0, truncated: false, loading: true, error: null });
+    try {
+      const qs = new URLSearchParams({
+        west: String(bounds.west),
+        south: String(bounds.south),
+        east: String(bounds.east),
+        north: String(bounds.north),
+        type: String(type),
+        limit: '40',
+      });
+      const res = await fetch(`${API_BASE}/api/tiles/bounds/points?${qs}`);
+      if (!res.ok) throw new Error('Failed to load places');
+      const data = await res.json();
+      setPlacesList({
+        type,
+        items: data.points || [],
+        total: data.total || 0,
+        truncated: Boolean(data.truncated),
+        loading: false,
+        error: null,
+      });
+    } catch (err) {
+      setPlacesList({ type, items: [], total: 0, truncated: false, loading: false, error: 'Could not load places in this view.' });
+    }
+  };
+
   // ─── Civic Classification Engine ─────────────────────────────────────────
   // Step 1: Get total action count from bounds aggregate
   const actionAggregate = currentIssues.find(issue => issue.subcategory === 'Action' || issue.type === 'Action');
@@ -214,13 +257,6 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
   // Step 2: Classify actions by civic_class from tileEngine (ASSET / MOMENTUM / CHALLENGE)
   // currentActions is capped at 100 — extrapolate to full viewport count via ratio
   const sampleSize = Math.max(currentActions.length, 1);
-  const actionAssetSample   = currentActions.filter(a => a.civic_class === 'ASSET').length;
-  const momentumSample      = currentActions.filter(a => a.civic_class === 'MOMENTUM').length;
-  const actionChallengeSample = currentActions.filter(a => a.civic_class === 'CHALLENGE' || !a.civic_class).length;
-
-  const totalActionAssets     = Math.round(totalActionCount * (actionAssetSample / sampleSize));
-  const momentumCount         = Math.round(totalActionCount * (momentumSample / sampleSize));
-  const totalActionChallenges = Math.round(totalActionCount * (actionChallengeSample / sampleSize));
 
   // Step 3: Exclude Actions AND ANY Ninja-type data — Ninja subcategory in DB is 'Solve Ninjas', not 'Ninja'
   const unresolvedAreaIssues = currentIssues.filter(issue =>
@@ -238,11 +274,11 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
   unresolvedAreaIssues.forEach(issue => {
     const type = issue.subcategory || issue.type || issue.category || 'Unknown';
     const category = issue.category === 'Cluster Aggregate'
-        ? (['Trees', 'Toilets', 'Water', 'Health'].includes(type) ? 'Climate' : 'Other')
+        ? (isPlaceBucket('Climate', type) ? 'Climate' : 'Other')
         : (issue.category || 'Other');
     const count = issue.count || 1;
 
-    if (category === 'Climate' || category === 'Public Infra' || category === 'Water' || ['Trees', 'Toilets'].includes(type)) {
+    if (isPlaceBucket(category, type)) {
       assetsMap[type] = (assetsMap[type] || 0) + count;
       totalAssets += count;
     } else {
@@ -272,7 +308,7 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
       challengesMap[typeKey] = (challengesMap[typeKey] || 0) + scaledCount;
       totalChallenges += scaledCount;
     }
-    // MOMENTUM actions are counted separately in momentumCount — not added to Assets/Issues
+    // MOMENTUM / Community hidden for now
   });
 
   const sortedAssets = Object.entries(assetsMap).sort((a, b) => b[1] - a[1]);
@@ -312,6 +348,80 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                if (region === 'B' && mapCenters?.B) panToRegion(mapCenters.B.lat, mapCenters.B.lng, 'B');
              }}
           />
+        ) : placesList ? (
+          <motion.div
+            key="places-list-view"
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 20 }}
+            transition={{ duration: 0.2 }}
+            className="p-6 flex flex-col gap-4 h-full overflow-y-auto absolute inset-0 bg-[#0A0A0A] z-40"
+          >
+            <button
+              type="button"
+              onClick={() => setPlacesList(null)}
+              className="flex items-center gap-2 text-xs font-medium text-zinc-500 hover:text-white transition-colors w-max"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Back to summary
+            </button>
+
+            <div>
+              <h2 className="text-xl font-medium text-white tracking-tight mb-1">{placesList.type}</h2>
+              <p className="text-sm text-zinc-400">
+                {placesList.loading
+                  ? 'Loading places in this view…'
+                  : placesList.total > 0
+                    ? `${placesList.total.toLocaleString()} in this map view${placesList.truncated ? ' · showing first 40' : ''}`
+                    : 'Nothing in this map view'}
+              </p>
+            </div>
+
+            {placesList.loading && (
+              <div className="flex items-center justify-center py-12">
+                <Loader2 className="w-6 h-6 text-zinc-500 animate-spin" />
+              </div>
+            )}
+
+            {placesList.error && (
+              <p className="text-sm text-amber-400/90">{placesList.error}</p>
+            )}
+
+            {!placesList.loading && !placesList.error && (
+              <div className="flex flex-col gap-2 pb-8">
+                {placesList.items.length === 0 ? (
+                  <div className="p-4 rounded-xl border border-dashed border-zinc-800 text-center">
+                    <p className="text-xs text-zinc-500">Zoom or pan the map, then try again.</p>
+                  </div>
+                ) : (
+                  placesList.items.map((place) => (
+                    <button
+                      type="button"
+                      key={place.id}
+                      onClick={() => {
+                        if (typeof panToRegion === 'function' && place.lat != null && place.lng != null) {
+                          panToRegion(place.lat, place.lng, exploredRegion === 'B' ? 'B' : 'A');
+                        }
+                        if (typeof onIssueSelect === 'function') onIssueSelect(place.id);
+                      }}
+                      className="w-full flex items-center gap-3 p-3.5 rounded-xl bg-zinc-900/40 border border-zinc-800/80 hover:border-zinc-600 hover:bg-zinc-900/70 transition-colors text-left"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-zinc-800/80 flex items-center justify-center shrink-0">
+                        <MapPin className="w-4 h-4 text-zinc-400" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-medium text-zinc-100 truncate">{place.label || placesList.type}</div>
+                        <div className="text-[11px] text-zinc-500 truncate">
+                          {[place.subcategory, place.category].filter(Boolean).join(' · ')}
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-zinc-600 shrink-0" />
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </motion.div>
         ) : showImpactFeed ? (
           <motion.div 
             key="impact-feed-view"
@@ -444,10 +554,10 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
               )}
               <div>
                 <h2 className="text-xl font-medium text-white tracking-tight">
-                  Area Intelligence {exploredRegion && <span className="text-zinc-500 font-normal">| Region {exploredRegion}</span>}
+                  This neighbourhood {exploredRegion && <span className="text-zinc-500 font-normal">| {exploredRegion === 'A' ? 'This area' : 'Other area'}</span>}
                 </h2>
                 <p className="text-sm text-zinc-400 mt-1">
-                  Metrics for the currently visible map area
+                  What’s in the map view you’re looking at right now
                 </p>
               </div>
 
@@ -456,15 +566,27 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                 onClick={() => setIsComparing(true)}
                 className="w-full h-10 rounded-lg bg-white text-black font-semibold text-sm hover:bg-zinc-200 active:scale-[0.98] transition-all shadow-sm"
               >
-                + Compare Areas
+                Compare two areas
               </button>
+              <p className="text-[11px] text-zinc-500 -mt-3 leading-relaxed">
+                Pick this area and another on the map — same metrics, side by side. Exit anytime.
+              </p>
 
-              {/* Vercel-Style Metric Card */}
+              {typeof onWardInfo === 'function' && (
+                <button
+                  type="button"
+                  onClick={onWardInfo}
+                  className="w-full min-h-[44px] rounded-lg border-2 border-orange-400 bg-transparent text-zinc-100 font-semibold text-sm hover:bg-orange-400/10 active:scale-[0.98] transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
+                >
+                  Ward info
+                </button>
+              )}
+
+              {/* Metric Card — Places / Issues only (Community hidden for now) */}
               <div className="flex flex-col p-5 rounded-[16px] bg-[#121212] border border-[#27272a] shadow-lg">
-                <div className="flex items-center justify-between">
-                   {/* Assets */}
-                   <div className="flex flex-col relative group cursor-pointer shrink-0" onClick={() => scrollToRef(assetsRef)} title={totalAssets.toLocaleString()}>
-                     <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 mb-1">Assets</span>
+                <div className="flex items-center justify-between gap-4">
+                   <div className="flex flex-col relative group cursor-pointer flex-1" onClick={() => scrollToRef(assetsRef)} title={totalAssets.toLocaleString()}>
+                     <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 mb-1">Places</span>
                      <span className="text-2xl font-bold text-white flex items-center gap-1 leading-none tracking-tight">
                         {formatMetric(totalAssets)}
                         <ChevronDown className="w-3.5 h-3.5 text-zinc-600 group-hover:text-white transition-colors" />
@@ -473,41 +595,25 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
 
                    <div className="w-px h-8 bg-[#27272a]"></div>
 
-                   {/* Challenges */}
-                   <div className="flex flex-col relative group cursor-pointer" onClick={() => scrollToRef(challengesRef)} title={totalChallenges.toLocaleString()}>
+                   <div className="flex flex-col relative group cursor-pointer flex-1" onClick={() => scrollToRef(challengesRef)} title={totalChallenges.toLocaleString()}>
                      <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 mb-1">Issues</span>
                      <span className="text-2xl font-bold text-white flex items-center gap-1 leading-none tracking-tight">
                         {formatMetric(totalChallenges)}
                         <ChevronDown className="w-3.5 h-3.5 text-zinc-600 group-hover:text-white transition-colors" />
                      </span>
                    </div>
-
-                   <div className="w-px h-8 bg-[#27272a]"></div>
-
-                   {/* Momentum — Community & Engagement actions */}
-                   <div className="flex flex-col relative group cursor-pointer" onClick={() => setShowImpactFeed(true)} title={momentumCount.toLocaleString()}>
-                     <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 mb-1 flex items-center gap-1.5">
-                        Momentum
-                        <span className="relative flex h-1.5 w-1.5 shrink-0 mt-px">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-purple-400 opacity-75"></span>
-                          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-purple-500"></span>
-                        </span>
-                     </span>
-                     <span className="text-2xl font-bold text-purple-400 flex items-center gap-1 leading-none tracking-tight group-hover:text-purple-300 transition-colors">
-                        {formatMetric(momentumCount)}
-                        <Zap className="w-3 h-3 text-purple-600 group-hover:text-purple-400 transition-colors" />
-                     </span>
-                   </div>
                 </div>
                 
-                <div className="mt-5 pt-4 border-t border-[#27272a] flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                     <div className={`w-1.5 h-1.5 rounded-full ${totalChallenges === 0 ? 'bg-emerald-500' : 'bg-amber-500'}`}></div>
-                     <span className="text-[11px] text-zinc-400 font-medium tracking-wide">SYSTEM: <span className={totalChallenges === 0 ? 'text-emerald-400' : 'text-amber-400'}>{totalChallenges === 0 ? 'NOMINAL' : 'ATTENTION'}</span></span>
+                <div className="mt-5 pt-4 border-t border-[#27272a] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                     <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${totalChallenges === 0 ? 'bg-emerald-500' : 'bg-amber-500'}`}></div>
+                     <span className={`text-[11px] font-medium tracking-wide truncate ${totalChallenges === 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                       {totalChallenges === 0 ? 'Looks calm in this view' : 'Some issues need attention'}
+                     </span>
                   </div>
-                  <button onClick={() => setShowLeaderboard(true)} className="text-[10px] text-zinc-400 hover:text-white font-bold tracking-widest flex items-center gap-1 transition-colors uppercase">
-                    Rankings <ArrowLeft className="w-3 h-3 rotate-180" />
-                  </button>
+                  <span className="text-[10px] text-zinc-600 font-bold tracking-widest uppercase shrink-0" title="City rankings coming soon">
+                    Rankings · Soon
+                  </span>
                 </div>
               </div>
 
@@ -515,54 +621,57 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
 
             <div className="w-full h-px bg-zinc-800/50" />
 
-            {/* Zone: Local Assets */}
+            {/* Zone: Places */}
             <div className="flex flex-col gap-3 scroll-mt-6" ref={assetsRef}>
-              <h3 className="text-xs font-semibold text-zinc-400">
-                Verified Assets
-              </h3>
+              <div className="flex flex-col gap-0.5">
+                <h3 className="text-xs font-semibold text-zinc-400">Places in this view</h3>
+                <p className="text-[11px] text-zinc-600">Tap a type to open a list — skips hunting clusters on the map.</p>
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 {sortedAssets.length === 0 ? (
                    <div className="col-span-2 p-4 rounded-xl border border-zinc-800 border-dashed flex items-center justify-center">
-                     <p className="text-xs text-zinc-500">No assets in viewport.</p>
+                     <p className="text-xs text-zinc-500">No places in this view yet.</p>
                    </div>
                 ) : (
                   sortedAssets.map(([type, count], index) => {
                     const config = ISSUE_CONFIG[type] || ISSUE_CONFIG['Public Infra'] || { icon: Target, color: '#71717a' };
                     const IconComp = config.icon;
                     return (
-                      <motion.div 
+                      <motion.button
+                        type="button"
                         initial={{ opacity: 0, y: 5 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: index * 0.1 }}
                         key={type}
-                        className="flex flex-col gap-2 p-3 rounded-xl bg-zinc-900/30 border border-zinc-800/80 hover:border-zinc-700/80 transition-colors"
+                        onClick={() => openTypeList(type)}
+                        className="flex flex-col gap-2 p-3 rounded-xl bg-zinc-900/30 border border-zinc-800/80 hover:border-zinc-600 hover:bg-zinc-900/50 transition-colors text-left"
                       >
                         <div className="flex items-center gap-2">
                           <div className="w-6 h-6 rounded-md bg-zinc-800/50 flex items-center justify-center">
                             <IconComp className="w-3.5 h-3.5 text-zinc-400" />
                           </div>
-                          <span className="text-xs font-medium text-zinc-300 truncate">{type}</span>
+                          <span className="text-xs font-medium text-zinc-300 truncate flex-1">{type}</span>
+                          <ChevronRight className="w-3.5 h-3.5 text-zinc-600 shrink-0" />
                         </div>
                         <span className="text-xl font-semibold text-zinc-100">{count.toLocaleString()}</span>
-                      </motion.div>
+                      </motion.button>
                     );
                   })
                 )}
               </div>
             </div>
 
-            {/* Zone: Active Challenges */}
+            {/* Zone: Issues */}
             <div className="flex flex-col gap-3 pb-8 scroll-mt-6" ref={challengesRef}>
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-zinc-400">
-                  Active Challenges
-                </h3>
+              <div className="flex flex-col gap-0.5">
+                <h3 className="text-xs font-semibold text-zinc-400">Issues in this view</h3>
+                <p className="text-[11px] text-zinc-600">Tap a type for a list in this map view.</p>
               </div>
               
               <div className="flex flex-col gap-2">
                 {sortedChallenges.length === 0 ? (
                    <div className="w-full p-4 rounded-xl border border-zinc-800 border-dashed flex items-center justify-center">
-                     <p className="text-xs text-zinc-500">No active challenges detected.</p>
+                     <p className="text-xs text-zinc-500">No issues called out in this view.</p>
                    </div>
                 ) : (
                   sortedChallenges.map(([type, count], index) => {
@@ -571,18 +680,23 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                     const percentage = Math.min(100, (count / Math.max(1, totalChallenges)) * 100);
                     
                     return (
-                      <div 
-                        key={type} 
-                        className="flex flex-col gap-3 p-3.5 rounded-xl bg-zinc-900/30 border border-zinc-800/80 w-full"
+                      <button
+                        type="button"
+                        key={type}
+                        onClick={() => openTypeList(type)}
+                        className="flex flex-col gap-3 p-3.5 rounded-xl bg-zinc-900/30 border border-zinc-800/80 w-full hover:border-zinc-600 hover:bg-zinc-900/50 transition-colors text-left"
                       >
                         <div className="flex items-center justify-between w-full">
-                          <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 rounded-full bg-red-500/10 flex items-center justify-center">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-8 h-8 rounded-full bg-red-500/10 flex items-center justify-center shrink-0">
                               <IconComp className="w-4 h-4 text-red-400" />
                             </div>
-                            <span className="text-sm font-medium text-zinc-200">{type}</span>
+                            <span className="text-sm font-medium text-zinc-200 truncate">{type}</span>
                           </div>
-                          <span className="text-base font-semibold text-zinc-100">{count.toLocaleString()}</span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-base font-semibold text-zinc-100">{count.toLocaleString()}</span>
+                            <ChevronRight className="w-4 h-4 text-zinc-600" />
+                          </div>
                         </div>
                         <div className="w-full h-1.5 bg-zinc-800/50 rounded-full overflow-hidden">
                           <motion.div 
@@ -592,7 +706,7 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                             className="h-full bg-red-500/80 rounded-full"
                           />
                         </div>
-                      </div>
+                      </button>
                     );
                   })
                 )}

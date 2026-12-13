@@ -8,7 +8,6 @@ import {
   X,
   User,
   Home,
-  Settings,
   Users,
   MapPin,
   Banknote,
@@ -41,7 +40,8 @@ import {
   Zap,
   Layers,
   Minus,
-  Plus
+  Plus,
+  Columns2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import maplibregl from 'maplibre-gl';
@@ -51,8 +51,12 @@ import AreaIntelligence from './components/AreaIntelligence';
 import ActionEngine from './components/ActionEngine';
 
 import OmniSearch from './components/OmniSearch';
-import AssistantComingSoon from './components/AssistantComingSoon';
-import UserProfile from './components/UserProfile';
+import { VERIFICATION_FILTER, withVerificationParam, readVerificationParam, verificationSuffix } from './config/verificationFilter';
+import ClaudeConnectPanel from './components/ClaudeConnectPanel';
+import NukkadWardOverlay from './components/NukkadWardOverlay';
+import WardPickCard from './components/WardPickCard';
+import FirstVisitIntro, { hasSeenIntro } from './components/FirstVisitIntro';
+import ActiveNinjasPanel from './components/ActiveNinjasPanel';
 
 // Dataset filters come from the data (/api/tiles/filters), never from a hardcoded list.
 // A selection key is "<category>::<subcategory>", or "<category>::*" for a whole category
@@ -63,6 +67,30 @@ const splitFacetKey = (key) => {
   const i = key.indexOf('::');
   return [key.slice(0, i), key.slice(i + 2)];
 };
+/** Citizen-facing default layers: schools, health, street-audit-style infrastructure. */
+const buildCitizenDefaultFilters = (categories = []) => {
+  const keys = [];
+  for (const cat of categories) {
+    const n = (cat.name || '').toLowerCase();
+    if (n.includes('education') || cat.subcategories.some(s => /school/i.test(s.name))) {
+      const school = cat.subcategories.find(s => /school/i.test(s.name));
+      keys.push(school ? facetKey(cat.name, school.name) : facetKey(cat.name, ALL_SUBCATEGORIES));
+    }
+    if (n.includes('health')) {
+      keys.push(facetKey(cat.name, ALL_SUBCATEGORIES));
+    }
+    if (n.includes('public infrastructure') || n === 'infrastructure') {
+      for (const s of cat.subcategories) {
+        if (/^(multi|infrastructure)$/i.test(s.name)) keys.push(facetKey(cat.name, s.name));
+      }
+      if (!cat.subcategories.some(s => /^(multi|infrastructure)$/i.test(s.name))) {
+        keys.push(facetKey(cat.name, ALL_SUBCATEGORIES));
+      }
+    }
+  }
+  return [...new Set(keys)];
+};
+
 const buildDatasetFilterParam = (datasetFilters) => datasetFilters
   .map(key => {
     const [category, subcategory] = splitFacetKey(key);
@@ -110,22 +138,22 @@ const ISSUE_CONFIG = {
   'Actions': { icon: CheckCircle2, color: '#10b981' },
   'People': { icon: Users, color: '#8b5cf6' },
   // Action Civic Domain Categories (7 civic domains from Bengaluru Actions dataset)
-  'Waste Management':                { icon: Trash2,        color: '#d97706' },
-  'Civic & Infrastructure':          { icon: MapPin,        color: '#6366f1' },
-  'Water & Sanitation':              { icon: Droplet,       color: '#3b82f6' },
-  'Community & Civic Engagement':    { icon: Users,         color: '#8b5cf6' },
+  'Waste Management': { icon: Trash2, color: '#d97706' },
+  'Civic & Infrastructure': { icon: MapPin, color: '#6366f1' },
+  'Water & Sanitation': { icon: Droplet, color: '#3b82f6' },
+  'Community & Civic Engagement': { icon: Users, color: '#8b5cf6' },
   'Environment & Disaster Management': { icon: AlertTriangle, color: '#ef4444' },
-  'Environment & Green Spaces':      { icon: TreePine,      color: '#10b981' },
-  'Health & Wellness':               { icon: ShieldAlert,   color: '#ec4899' },
+  'Environment & Green Spaces': { icon: TreePine, color: '#10b981' },
+  'Health & Wellness': { icon: ShieldAlert, color: '#ec4899' },
   // Action Subcategory Icons — keyed by Action Type (civic_class-aware map markers)
-  'Hands-on Action':        { icon: Wrench,      color: '#10b981' }, // ASSET — emerald
-  'Solutions & Prototypes': { icon: Lightbulb,   color: '#06b6d4' }, // ASSET — cyan
-  'Community & Engagement': { icon: Users,       color: '#8b5cf6' }, // MOMENTUM — purple
-  'Investigation & Audit':  { icon: ScanSearch,  color: '#f59e0b' }, // CHALLENGE — amber
-  'Reporting & Mapping':    { icon: Navigation,  color: '#ef4444' }, // CHALLENGE — red
+  'Hands-on Action': { icon: Wrench, color: '#10b981' }, // ASSET — emerald
+  'Solutions & Prototypes': { icon: Lightbulb, color: '#06b6d4' }, // ASSET — cyan
+  'Community & Engagement': { icon: Users, color: '#8b5cf6' }, // MOMENTUM — purple
+  'Investigation & Audit': { icon: ScanSearch, color: '#f59e0b' }, // CHALLENGE — amber
+  'Reporting & Mapping': { icon: Navigation, color: '#ef4444' }, // CHALLENGE — red
   // Area Intelligence Bucket Cards
-  'Field Work':   { icon: Wrench,      color: '#10b981' }, // Action assets aggregate
-  'Field Audits': { icon: ScanSearch,  color: '#f59e0b' }, // Action challenges aggregate
+  'Field Work': { icon: Wrench, color: '#10b981' }, // Action assets aggregate
+  'Field Audits': { icon: ScanSearch, color: '#f59e0b' }, // Action challenges aggregate
 };
 
 const CITIES = [
@@ -278,7 +306,17 @@ const formatChipMetric = (n) => {
   return n.toLocaleString();
 };
 
-// Same asset/issue split as Area Intelligence — for the mobile map status chip.
+const PLACE_CATEGORIES_CHIP = new Set([
+  'Climate', 'Public Infra', 'Public Infrastructure', 'Infrastructure',
+  'Water', 'Education', 'Health', 'Health & Wellness',
+]);
+const isPlaceForChip = (category, type) => {
+  if (PLACE_CATEGORIES_CHIP.has(category)) return true;
+  if (['Trees', 'Toilets', 'Water', 'Health', 'Schools', 'School'].includes(type)) return true;
+  return /school|phc|hospital|clinic|toilet|park|library|college|anganwadi/i.test(String(type || ''));
+};
+
+// Same place/issue split as Area Intelligence — for the mobile map status chip.
 const summarizeViewportMetrics = (issues = [], resolvedIssueIds = []) => {
   let totalAssets = 0;
   let totalChallenges = 0;
@@ -289,20 +327,11 @@ const summarizeViewportMetrics = (issues = [], resolvedIssueIds = []) => {
     if (String(issue.subcategory || '').toLowerCase().includes('ninja')) return;
     const type = issue.subcategory || issue.type || issue.category || 'Unknown';
     const category = issue.category === 'Cluster Aggregate'
-      ? (['Trees', 'Toilets', 'Water', 'Health'].includes(type) ? 'Climate' : 'Other')
+      ? (isPlaceForChip('Climate', type) ? 'Climate' : 'Other')
       : (issue.category || 'Other');
     const count = issue.count || 1;
-    if (
-      category === 'Climate' ||
-      category === 'Public Infra' ||
-      category === 'Public Infrastructure' ||
-      category === 'Water' ||
-      ['Trees', 'Toilets'].includes(type)
-    ) {
-      totalAssets += count;
-    } else {
-      totalChallenges += count;
-    }
+    if (isPlaceForChip(category, type)) totalAssets += count;
+    else totalChallenges += count;
   });
   return { totalAssets, totalChallenges };
 };
@@ -343,7 +372,9 @@ export default function App() {
   const [datasetSearch, setDatasetSearch] = useState('');
   const [expandedCategories, setExpandedCategories] = useState([]);
   const datasetDropdownRef = useRef(null);
-  const [pendingQuery, setPendingQuery] = useState('');
+  // Dataset-level "Data Health" facet (names/labels live in src/config/verificationFilter.js)
+  const [verificationFilters, setVerificationFilters] = useState([]);
+  const [verificationDropdownOpen, setVerificationDropdownOpen] = useState(false);
   const [isComparing, setIsComparing] = useState(false);
   const [activeViewport, setActiveViewport] = useState('A');
   const [mapCenters, setMapCenters] = useState({ A: null, B: null });
@@ -351,6 +382,18 @@ export default function App() {
   const [regionBData, setRegionBData] = useState({ issues: [], actions: [], counts: {}, total: 0, filters: { categories: [], actionTypes: [] } });
   const [ninjaDropdownOpen, setNinjaDropdownOpen] = useState(false);
   const ninjaDropdownRef = useRef(null);
+  const [activeNinjas, setActiveNinjas] = useState([]);
+  const [activeNinjasTotal, setActiveNinjasTotal] = useState(0);
+  const [activeNinjasTruncated, setActiveNinjasTruncated] = useState(false);
+  const [activeNinjasLoading, setActiveNinjasLoading] = useState(false);
+  const searchInputRef = useRef(null);
+  const [showFirstVisitIntro, setShowFirstVisitIntro] = useState(() => !hasSeenIntro());
+  const citizenDefaultsAppliedRef = useRef(false);
+
+  // Ward pick (empty-map tap) → Nukkad overlay
+  const [pickedPoint, setPickedPoint] = useState(null); // { lat, lng, map: 'A'|'B' }
+  const [nukkadOverlay, setNukkadOverlay] = useState(null); // { lat, lng, mode: 'centre'|'pin' }
+  const mapPointerDownRef = useRef({ A: null, B: null });
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
@@ -369,8 +412,8 @@ export default function App() {
   // Keep maps sized correctly when the mobile chrome opens/closes or compare toggles.
   useEffect(() => {
     const t = setTimeout(() => {
-      try { mapInstance.current?.resize(); } catch (_) {}
-      try { mapInstance2.current?.resize(); } catch (_) {}
+      try { mapInstance.current?.resize(); } catch (_) { }
+      try { mapInstance2.current?.resize(); } catch (_) { }
     }, 320);
     return () => clearTimeout(t);
   }, [isMobile, isComparing, mobilePanelOpen, activeViewport]);
@@ -553,15 +596,32 @@ export default function App() {
     return () => { cancelled = true; clearInterval(timer); };
   }, []);
 
-  // Drop selections whose category/subcategory no longer exists after a data reload.
+  // Drop stale selections; on first tree load apply citizen defaults (schools, health, street infra).
   useEffect(() => {
     if (!filterTree.version) return;
     setDatasetFilters(prev => {
-      const next = prev.filter(key => {
+      const pruned = prev.filter(key => {
         const [cat, sub] = splitFacetKey(key);
         const node = filterTree.categories.find(c => c.name === cat);
         return node && (sub === ALL_SUBCATEGORIES || node.subcategories.some(s => s.name === sub));
       });
+      if (!citizenDefaultsAppliedRef.current && pruned.length === 0 && filterTree.categories.length > 0) {
+        citizenDefaultsAppliedRef.current = true;
+        const defaults = buildCitizenDefaultFilters(filterTree.categories);
+        if (defaults.length > 0) return defaults;
+      }
+      return pruned.length === prev.length ? prev : pruned;
+    });
+  }, [filterTree]);
+
+  // Options for the Data Health filter come from the backend; if absent the button is hidden.
+  const verificationOptions = filterTree[VERIFICATION_FILTER.apiField] || [];
+
+  // Drop Data Health selections the backend no longer offers.
+  useEffect(() => {
+    if (!filterTree.version || verificationOptions.length === 0) return;
+    setVerificationFilters(prev => {
+      const next = prev.filter(name => verificationOptions.some(o => o.name === name));
       return next.length === prev.length ? prev : next;
     });
   }, [filterTree]);
@@ -619,7 +679,7 @@ export default function App() {
         // Add In-Memory Supercluster Vector Source
         mapInstance.current.addSource('samaaj_points', {
           type: 'vector',
-          tiles: [`${API_BASE}/api/tiles/{z}/{x}/{y}?category=${activeFilters.length > 0 ? encodeURIComponent(activeFilters.join(',')) : 'all'}&v=${Date.now()}`],
+          tiles: [withVerificationParam(`${API_BASE}/api/tiles/{z}/{x}/{y}?category=${activeFilters.length > 0 ? encodeURIComponent(activeFilters.join(',')) : 'all'}&v=${Date.now()}`, verificationFilters)],
           minzoom: 0,
           maxzoom: 20 // 1% Google-Tier: Match map max zoom
         });
@@ -792,8 +852,10 @@ export default function App() {
           });
           if (features.length > 0) {
             const clusterId = features[0].properties.cluster_id;
+            const pointCount = features[0].properties.point_count || 0;
             const centerCoords = features[0].geometry.coordinates;
             const currentZoom = mapInstance.current.getZoom();
+            const SPIDERFY_AT = 12;
 
             try {
               // Read all active filter params from live tile URL to match the index used
@@ -802,71 +864,47 @@ export default function App() {
               let actionCat = 'All Categories';
               let actionType = 'All Types';
               let activeTopic = 'All Topics';
+              let activeVerification = '';
               if (source && source.tiles && source.tiles[0]) {
                 const url = new URL(source.tiles[0]);
                 activeCat = url.searchParams.get('category') || 'all';
                 actionCat = url.searchParams.get('actionCat') || 'All Categories';
                 actionType = url.searchParams.get('actionType') || 'All Types';
                 activeTopic = url.searchParams.get('topic') || 'All Topics';
+                activeVerification = readVerificationParam(url);
               }
 
-              const expRes = await fetch(`${API_BASE}/api/tiles/cluster/${clusterId}/expansionZoom?category=${encodeURIComponent(activeCat)}&actionCat=${encodeURIComponent(actionCat)}&actionType=${encodeURIComponent(actionType)}&topic=${encodeURIComponent(activeTopic)}`);
-              if (!expRes.ok) {
-                mapInstance.current.easeTo({ center: centerCoords, zoom: Math.min(currentZoom + 2, 20), duration: 500 });
-                return;
-              }
-              const expData = await expRes.json();
-              const expansionZoom = expData.expansionZoom;
+              const filterQs = `category=${encodeURIComponent(activeCat)}&actionCat=${encodeURIComponent(actionCat)}&actionType=${encodeURIComponent(actionType)}&topic=${encodeURIComponent(activeTopic)}${verificationSuffix(activeVerification)}`;
 
-              if (expansionZoom <= 20 && currentZoom < expansionZoom) {
-                mapInstance.current.easeTo({
-                  center: centerCoords,
-                  zoom: expansionZoom + 0.5,
-                  duration: 800
-                });
-              } else {
-                const res = await fetch(`${API_BASE}/api/tiles/cluster/${clusterId}/leaves?category=${encodeURIComponent(activeCat)}&actionCat=${encodeURIComponent(actionCat)}&actionType=${encodeURIComponent(actionType)}&topic=${encodeURIComponent(activeTopic)}`);
+              const spiderfyCluster = async () => {
+                const res = await fetch(`${API_BASE}/api/tiles/cluster/${clusterId}/leaves?${filterQs}`);
                 const allLeaves = await res.json();
-
-                // Visually cap at 30 to prevent UI chaos (Google style)
                 const maxLeaves = Math.min(allLeaves.length, 30);
                 const leaves = allLeaves.slice(0, maxLeaves);
-
                 const legs = [];
                 const points = [];
-
-                // Use MapLibre's screen-pixel projection so circles don't distort into ellipses at different latitudes
                 const centerPx = mapInstance.current.project(centerCoords);
 
                 leaves.forEach((leaf, i) => {
                   let legLength, angle;
-
                   if (leaves.length <= 8) {
-                    // Golden Circle for small clusters
                     angle = (i / leaves.length) * Math.PI * 2;
-                    legLength = 45; // Fixed pixel radius
+                    legLength = 45;
                   } else {
-                    // Mathematically Perfect Vogel Spiral for dense clusters
                     const goldenAngle = 137.5 * (Math.PI / 180);
                     angle = i * goldenAngle;
-                    // Sqrt scaling ensures perfectly uniform point density
                     legLength = 30 + Math.sqrt(i + 1) * 12;
                   }
-
                   const targetPx = {
                     x: centerPx.x + Math.cos(angle) * legLength,
                     y: centerPx.y + Math.sin(angle) * legLength
                   };
-
-                  // Cast pixel back to geographic coordinate
                   const targetLngLat = mapInstance.current.unproject(targetPx);
                   const targetCoords = [targetLngLat.lng, targetLngLat.lat];
-
                   legs.push({
                     type: 'Feature',
                     geometry: { type: 'LineString', coordinates: [centerCoords, targetCoords] }
                   });
-
                   points.push({
                     type: 'Feature',
                     properties: leaf.properties,
@@ -876,6 +914,31 @@ export default function App() {
 
                 mapInstance.current.getSource('spider-legs').setData({ type: 'FeatureCollection', features: legs });
                 mapInstance.current.getSource('spider-points').setData({ type: 'FeatureCollection', features: points });
+              };
+
+              // Small clusters: spiderfy sooner (fewer zoom hops)
+              if (pointCount > 0 && pointCount <= SPIDERFY_AT && currentZoom >= 13) {
+                await spiderfyCluster();
+                return;
+              }
+
+              const expRes = await fetch(`${API_BASE}/api/tiles/cluster/${clusterId}/expansionZoom?${filterQs}`);
+              if (!expRes.ok) {
+                mapInstance.current.easeTo({ center: centerCoords, zoom: Math.min(currentZoom + 2.75, 20), duration: 500 });
+                return;
+              }
+              const expData = await expRes.json();
+              const expansionZoom = expData.expansionZoom;
+
+              if (expansionZoom <= 20 && currentZoom < expansionZoom - 0.2) {
+                const targetZoom = Math.min(20, Math.max(expansionZoom + 0.85, currentZoom + 2.75));
+                mapInstance.current.easeTo({
+                  center: centerCoords,
+                  zoom: targetZoom,
+                  duration: 650
+                });
+              } else {
+                await spiderfyCluster();
               }
             } catch (err) {
               console.error('Failed to process cluster click:', err);
@@ -894,13 +957,27 @@ export default function App() {
           }
         });
 
-        // Click outside clears spiderfy ring
+        ensureWardPickLayer(mapInstance.current);
+
+        const recordPointerDownA = (e) => {
+          if (e.point) mapPointerDownRef.current.A = { x: e.point.x, y: e.point.y };
+        };
+        mapInstance.current.on('mousedown', recordPointerDownA);
+        mapInstance.current.on('touchstart', recordPointerDownA);
+
+        // Empty map: clear spiderfy + pick ward pin (ignore drags / marker hits)
         mapInstance.current.on('click', (e) => {
-          const features = mapInstance.current.queryRenderedFeatures(e.point, { layers: ['clusters', 'spider-points-layer', 'unclustered-point', 'unclustered-action-symbol'] });
+          const layers = interactiveMapLayers(mapInstance.current);
+          const features = layers.length
+            ? mapInstance.current.queryRenderedFeatures(e.point, { layers })
+            : [];
           if (features.length === 0) {
             if (mapInstance.current.getSource('spider-legs')) {
               mapInstance.current.getSource('spider-legs').setData({ type: 'FeatureCollection', features: [] });
               mapInstance.current.getSource('spider-points').setData({ type: 'FeatureCollection', features: [] });
+            }
+            if (!wasMapDrag('A', e.point)) {
+              handleEmptyMapPick('A', e.lngLat);
             }
           }
         });
@@ -984,13 +1061,14 @@ export default function App() {
     if (effectiveActionCat !== 'All Categories') newTilesUrl += `&actionCat=${encodeURIComponent(effectiveActionCat)}`;
     if (activeAreaActionTypeFilter !== 'All Types') newTilesUrl += `&actionType=${encodeURIComponent(activeAreaActionTypeFilter)}`;
     if (activeAreaTopicFilter !== 'All Topics') newTilesUrl += `&topic=${encodeURIComponent(activeAreaTopicFilter)}`;
+    newTilesUrl = withVerificationParam(newTilesUrl, verificationFilters);
 
     // GOOGLE TIER: Use setTiles() directly — surgical URL swap with zero layer disruption.
     // NEVER use setStyle(newStyle, {diff:true}) for tile URL changes — it risks dropping
     // spider-legs, spider-points, and other custom GeoJSON layers during the diff.
     source.setTiles([newTilesUrl]);
 
-  }, [activeFilters, datasetFilters, filterTree.version, selectedIssue, resolvedIssueIds, activeAreaActionFilter, activeAreaActionTypeFilter, activeAreaTopicFilter]);
+  }, [activeFilters, datasetFilters, filterTree.version, selectedIssue, resolvedIssueIds, activeAreaActionFilter, activeAreaActionTypeFilter, activeAreaTopicFilter, verificationFilters]);
 
   // Map 2 Initialization Logic (Secondary Viewport)
   useEffect(() => {
@@ -1012,7 +1090,7 @@ export default function App() {
         const filtersParam = datasetFilters.length > 0 ? buildDatasetFilterParam(datasetFilters) : 'all';
         mapInstance2.current.addSource('samaaj_points', {
           type: 'vector',
-          tiles: [`${API_BASE}/api/tiles/{z}/{x}/{y}?category=${encodeURIComponent(filtersParam)}&v=${Date.now()}`],
+          tiles: [withVerificationParam(`${API_BASE}/api/tiles/{z}/{x}/{y}?category=${encodeURIComponent(filtersParam)}&v=${Date.now()}`, verificationFilters)],
           minzoom: 0,
           maxzoom: 20
         });
@@ -1183,86 +1261,58 @@ export default function App() {
           });
           if (features.length > 0) {
             const clusterId = features[0].properties.cluster_id;
+            const pointCount = features[0].properties.point_count || 0;
             const centerCoords = features[0].geometry.coordinates;
             const currentZoom = mapInstance2.current.getZoom();
+            const SPIDERFY_AT = 12;
 
             try {
-              // BUG FIX: Read ALL filter params from live tile URL (actionCat, actionType, topic)
               const source = mapInstance2.current.getSource('samaaj_points');
               let activeCat = 'all';
               let actionCat = 'All Categories';
               let actionType = 'All Types';
               let activeTopic = 'All Topics';
+              let activeVerification = '';
               if (source && source.tiles && source.tiles[0]) {
                 const url = new URL(source.tiles[0]);
                 activeCat = url.searchParams.get('category') || 'all';
                 actionCat = url.searchParams.get('actionCat') || 'All Categories';
                 actionType = url.searchParams.get('actionType') || 'All Types';
                 activeTopic = url.searchParams.get('topic') || 'All Topics';
+                activeVerification = readVerificationParam(url);
               }
 
-              const expRes = await fetch(`${API_BASE}/api/tiles/cluster/${clusterId}/expansionZoom?category=${encodeURIComponent(activeCat)}&actionCat=${encodeURIComponent(actionCat)}&actionType=${encodeURIComponent(actionType)}&topic=${encodeURIComponent(activeTopic)}`);
-              if (!expRes.ok) {
-                // If cache mismatch or cluster lost, fallback to natural zoom
-                mapInstance2.current.easeTo({ center: centerCoords, zoom: Math.min(currentZoom + 2, 20), duration: 500 });
-                return;
-              }
-              const expData = await expRes.json();
-              const expansionZoom = expData.expansionZoom;
+              const filterQs = `category=${encodeURIComponent(activeCat)}&actionCat=${encodeURIComponent(actionCat)}&actionType=${encodeURIComponent(actionType)}&topic=${encodeURIComponent(activeTopic)}${verificationSuffix(activeVerification)}`;
 
-              // If the cluster breaks apart at a reasonable zoom, AND we aren't already there
-              if (expansionZoom <= 20 && currentZoom < expansionZoom) {
-                // Cinematic Zoom
-                mapInstance2.current.easeTo({
-                  center: centerCoords,
-                  zoom: expansionZoom + 0.5, // Slightly past the breakpoint
-                  duration: 800
-                });
-              } else {
-                // We are at max zoom OR the points are literally stacked on the exact same coordinate.
-                // Deploy the Vogel Spiral Spiderfy!
-                const res = await fetch(`${API_BASE}/api/tiles/cluster/${clusterId}/leaves?category=${encodeURIComponent(activeCat)}&actionCat=${encodeURIComponent(actionCat)}&actionType=${encodeURIComponent(actionType)}&topic=${encodeURIComponent(activeTopic)}`);
+              const spiderfyCluster = async () => {
+                const res = await fetch(`${API_BASE}/api/tiles/cluster/${clusterId}/leaves?${filterQs}`);
                 const allLeaves = await res.json();
-
-                // Visually cap at 30 to prevent UI chaos (Google style)
                 const maxLeaves = Math.min(allLeaves.length, 30);
                 const leaves = allLeaves.slice(0, maxLeaves);
-
                 const legs = [];
                 const points = [];
-
-                // Use MapLibre's screen-pixel projection so circles don't distort into ellipses at different latitudes
                 const centerPx = mapInstance2.current.project(centerCoords);
 
                 leaves.forEach((leaf, i) => {
                   let legLength, angle;
-
                   if (leaves.length <= 8) {
-                    // Golden Circle for small clusters
                     angle = (i / leaves.length) * Math.PI * 2;
-                    legLength = 45; // Fixed pixel radius
+                    legLength = 45;
                   } else {
-                    // Mathematically Perfect Vogel Spiral for dense clusters
                     const goldenAngle = 137.5 * (Math.PI / 180);
                     angle = i * goldenAngle;
-                    // Sqrt scaling ensures perfectly uniform point density
                     legLength = 30 + Math.sqrt(i + 1) * 12;
                   }
-
                   const targetPx = {
                     x: centerPx.x + Math.cos(angle) * legLength,
                     y: centerPx.y + Math.sin(angle) * legLength
                   };
-
-                  // Cast pixel back to geographic coordinate
                   const targetLngLat = mapInstance2.current.unproject(targetPx);
                   const targetCoords = [targetLngLat.lng, targetLngLat.lat];
-
                   legs.push({
                     type: 'Feature',
                     geometry: { type: 'LineString', coordinates: [centerCoords, targetCoords] }
                   });
-
                   points.push({
                     type: 'Feature',
                     properties: leaf.properties,
@@ -1272,6 +1322,30 @@ export default function App() {
 
                 mapInstance2.current.getSource('spider-legs').setData({ type: 'FeatureCollection', features: legs });
                 mapInstance2.current.getSource('spider-points').setData({ type: 'FeatureCollection', features: points });
+              };
+
+              if (pointCount > 0 && pointCount <= SPIDERFY_AT && currentZoom >= 13) {
+                await spiderfyCluster();
+                return;
+              }
+
+              const expRes = await fetch(`${API_BASE}/api/tiles/cluster/${clusterId}/expansionZoom?${filterQs}`);
+              if (!expRes.ok) {
+                mapInstance2.current.easeTo({ center: centerCoords, zoom: Math.min(currentZoom + 2.75, 20), duration: 500 });
+                return;
+              }
+              const expData = await expRes.json();
+              const expansionZoom = expData.expansionZoom;
+
+              if (expansionZoom <= 20 && currentZoom < expansionZoom - 0.2) {
+                const targetZoom = Math.min(20, Math.max(expansionZoom + 0.85, currentZoom + 2.75));
+                mapInstance2.current.easeTo({
+                  center: centerCoords,
+                  zoom: targetZoom,
+                  duration: 650
+                });
+              } else {
+                await spiderfyCluster();
               }
             } catch (err) {
               console.error('Failed to process cluster click:', err);
@@ -1290,13 +1364,27 @@ export default function App() {
           }
         });
 
-        // Click outside clears spiderfy ring
+        ensureWardPickLayer(mapInstance2.current);
+
+        const recordPointerDownB = (e) => {
+          if (e.point) mapPointerDownRef.current.B = { x: e.point.x, y: e.point.y };
+        };
+        mapInstance2.current.on('mousedown', recordPointerDownB);
+        mapInstance2.current.on('touchstart', recordPointerDownB);
+
+        // Empty map: clear spiderfy + pick ward pin (ignore drags / marker hits)
         mapInstance2.current.on('click', (e) => {
-          const features = mapInstance2.current.queryRenderedFeatures(e.point, { layers: ['clusters-2', 'spider-points-layer', 'unclustered-point', 'unclustered-action-symbol-2'] });
+          const layers = interactiveMapLayers(mapInstance2.current);
+          const features = layers.length
+            ? mapInstance2.current.queryRenderedFeatures(e.point, { layers })
+            : [];
           if (features.length === 0) {
             if (mapInstance2.current.getSource('spider-legs')) {
               mapInstance2.current.getSource('spider-legs').setData({ type: 'FeatureCollection', features: [] });
               mapInstance2.current.getSource('spider-points').setData({ type: 'FeatureCollection', features: [] });
+            }
+            if (!wasMapDrag('B', e.point)) {
+              handleEmptyMapPick('B', e.lngLat);
             }
           }
         });
@@ -1335,7 +1423,7 @@ export default function App() {
         mapInstance2.current.on('mouseleave', 'clusters-2', pointerLeaves);
         mapInstance2.current.on('mouseenter', 'spider-points-layer', pointerEnters);
         mapInstance2.current.on('mouseleave', 'spider-points-layer', pointerLeaves);
-     
+
 
         // moveend handled centrally
       });
@@ -1369,11 +1457,12 @@ export default function App() {
     if (effectiveActionCat !== 'All Categories') newTilesUrl += `&actionCat=${encodeURIComponent(effectiveActionCat)}`;
     if (activeAreaActionTypeFilter !== 'All Types') newTilesUrl += `&actionType=${encodeURIComponent(activeAreaActionTypeFilter)}`;
     if (activeAreaTopicFilter !== 'All Topics') newTilesUrl += `&topic=${encodeURIComponent(activeAreaTopicFilter)}`;
+    newTilesUrl = withVerificationParam(newTilesUrl, verificationFilters);
 
     // GOOGLE TIER: setTiles() — surgical URL swap, zero layer disruption (same fix as Map 1)
     source.setTiles([newTilesUrl]);
 
-  }, [activeFilters, datasetFilters, filterTree.version, activeAreaActionFilter, activeAreaActionTypeFilter, activeAreaTopicFilter]);
+  }, [activeFilters, datasetFilters, filterTree.version, activeAreaActionFilter, activeAreaActionTypeFilter, activeAreaTopicFilter, verificationFilters]);
 
   // Centralized Context Syncing (Ninjas & Area Issues)
   useEffect(() => {
@@ -1428,42 +1517,83 @@ export default function App() {
           const data = await res.json();
 
           if (data && data.counts) {
-              Object.entries(data.counts).forEach(([categoryType, count], i) => {
-                  let unclusteredCount = 0;
-                  visibleIssuesMap.forEach(v => {
-                      if (v.subcategory === categoryType || v.type === categoryType) unclusteredCount++;
-                  });
-                  const clusterCount = count - unclusteredCount;
-                  if (clusterCount > 0) {
-                      const clusterId = `bounds_agg_${i}_${categoryType}`;
-                      visibleIssuesMap.set(clusterId, {
-                          id: clusterId,
-                          category: 'Cluster Aggregate',
-                          subcategory: categoryType,
-                          type: categoryType,
-                          count: clusterCount
-                      });
-                  }
+            Object.entries(data.counts).forEach(([categoryType, count], i) => {
+              let unclusteredCount = 0;
+              visibleIssuesMap.forEach(v => {
+                if (v.subcategory === categoryType || v.type === categoryType) unclusteredCount++;
               });
+              const clusterCount = count - unclusteredCount;
+              if (clusterCount > 0) {
+                const clusterId = `bounds_agg_${i}_${categoryType}`;
+                visibleIssuesMap.set(clusterId, {
+                  id: clusterId,
+                  category: 'Cluster Aggregate',
+                  subcategory: categoryType,
+                  type: categoryType,
+                  count: clusterCount
+                });
+              }
+            });
+          }
+
+          // Compare Areas v1 scorecard (bbox metrics); only needed while comparing
+          let compareMetrics = null;
+          let compareLoading = false;
+          if (isComparing) {
+            compareLoading = true;
+            try {
+              const mRes = await fetch(
+                `${API_BASE}/api/compare/metrics?west=${w}&south=${s}&east=${e}&north=${n}`
+              );
+              if (mRes.ok) compareMetrics = await mRes.json();
+            } catch (mErr) {
+              console.error('Compare metrics error:', mErr);
+            } finally {
+              compareLoading = false;
+            }
           }
 
           const regionState = {
-              issues: Array.from(visibleIssuesMap.values()),
-              actions: data.actions || [],
-              counts: data.counts || {},
-              total: data.total || 0,
-              filters: data.filters || { categories: [], actionTypes: [], topics: [] }
+            issues: Array.from(visibleIssuesMap.values()),
+            actions: data.actions || [],
+            counts: data.counts || {},
+            total: data.total || 0,
+            filters: data.filters || { categories: [], actionTypes: [], topics: [] },
+            compareMetrics,
+            compareLoading
           };
 
           if (regionKey === 'A') setRegionAData(regionState);
           else setRegionBData(regionState);
 
           if ((isComparing && activeViewport === regionKey) || (!isComparing && regionKey === 'A')) {
-              setActiveAreaIssues(regionState.issues);
-              setActiveAreaActions(regionState.actions);
-              setActiveActionFiltersList(regionState.filters);
-              // Per-dataset counts in view, shown next to each entry in the dataset filter
-              setViewportCounts(data.facets || {});
+            setActiveAreaIssues(regionState.issues);
+            setActiveAreaActions(regionState.actions);
+            setActiveActionFiltersList(regionState.filters);
+            // Per-dataset counts in view, shown next to each entry in the dataset filter
+            setViewportCounts(data.facets || {});
+
+            // Active Ninjas — privacy-safe viewport list (no names/coords in the response)
+            setActiveNinjasLoading(true);
+            try {
+              const nRes = await fetch(
+                `${API_BASE}/api/tiles/ninjas/viewport?west=${w}&south=${s}&east=${e}&north=${n}`
+              );
+              if (nRes.ok) {
+                const nData = await nRes.json();
+                setActiveNinjas(Array.isArray(nData.ninjas) ? nData.ninjas : []);
+                setActiveNinjasTotal(Number(nData.total) || 0);
+                setActiveNinjasTruncated(Boolean(nData.truncated));
+              } else {
+                setActiveNinjas([]);
+                setActiveNinjasTotal(0);
+                setActiveNinjasTruncated(false);
+              }
+            } catch (nErr) {
+              console.error('Ninjas viewport error:', nErr);
+            } finally {
+              setActiveNinjasLoading(false);
+            }
           }
         } catch (err) {
           console.error("Bounds API Error:", err);
@@ -1533,6 +1663,112 @@ export default function App() {
     return null;
   };
 
+  const ensureWardPickLayer = (map) => {
+    if (!map || map.getSource('ward-pick')) return;
+    map.addSource('ward-pick', {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [] },
+    });
+    map.addLayer({
+      id: 'ward-pick-halo',
+      type: 'circle',
+      source: 'ward-pick',
+      paint: {
+        'circle-radius': 18,
+        'circle-color': '#f97316',
+        'circle-opacity': 0.28,
+      },
+    });
+    map.addLayer({
+      id: 'ward-pick-point',
+      type: 'circle',
+      source: 'ward-pick',
+      paint: {
+        'circle-radius': 7,
+        'circle-color': '#f97316',
+        'circle-stroke-width': 2,
+        'circle-stroke-color': '#ffffff',
+      },
+    });
+  };
+
+  const interactiveMapLayers = (map, extra = []) => {
+    const candidates = [
+      'clusters',
+      'clusters-2',
+      'spider-points-layer',
+      'unclustered-point',
+      'unclustered-action-symbol',
+      'unclustered-action-symbol-2',
+      ...extra,
+    ];
+    return candidates.filter((id) => map.getLayer(id));
+  };
+
+  const wasMapDrag = (mapKey, point) => {
+    const down = mapPointerDownRef.current[mapKey];
+    mapPointerDownRef.current[mapKey] = null;
+    if (!down || !point) return false;
+    const dx = point.x - down.x;
+    const dy = point.y - down.y;
+    return dx * dx + dy * dy > 64; // ~8px
+  };
+
+  const handleEmptyMapPick = (mapKey, lngLat) => {
+    setPickedPoint({
+      lat: lngLat.lat,
+      lng: lngLat.lng,
+      map: mapKey,
+    });
+  };
+
+  const openWardAtMapCentre = () => {
+    const center = getMapCenter(activeViewport === 'B' && isComparing ? 'B' : 'A');
+    if (!center) return;
+    setPickedPoint(null);
+    setNukkadOverlay({
+      lat: center.lat,
+      lng: center.lng,
+      mode: 'centre',
+    });
+  };
+
+  const openWardAtPin = () => {
+    if (!pickedPoint) return;
+    setNukkadOverlay({
+      lat: pickedPoint.lat,
+      lng: pickedPoint.lng,
+      mode: 'pin',
+    });
+  };
+
+  // Keep orange pin in sync with pickedPoint
+  useEffect(() => {
+    const sync = (map, mapKey) => {
+      if (!map?.getSource('ward-pick')) return;
+      const show = pickedPoint && pickedPoint.map === mapKey;
+      map.getSource('ward-pick').setData({
+        type: 'FeatureCollection',
+        features: show
+          ? [{
+              type: 'Feature',
+              geometry: {
+                type: 'Point',
+                coordinates: [pickedPoint.lng, pickedPoint.lat],
+              },
+            }]
+          : [],
+      });
+    };
+    sync(mapInstance.current, 'A');
+    sync(mapInstance2.current, 'B');
+  }, [pickedPoint]);
+
+  // Clear pin when an issue is selected
+  useEffect(() => {
+    if (selectedIssue) setPickedPoint(null);
+  }, [selectedIssue]);
+
   const mobileViewportMetrics = summarizeViewportMetrics(activeAreaIssues, resolvedIssueIds);
 
   return (
@@ -1585,11 +1821,12 @@ export default function App() {
               <div className="relative flex-1 h-full">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
                 <input
+                  ref={searchInputRef}
                   value={searchQuery}
                   onChange={handleSearchInput}
                   onFocus={() => { if (searchResults.length > 0) setShowSearchDropdown(true) }}
                   onBlur={() => setTimeout(() => setShowSearchDropdown(false), 200)}
-                  placeholder="Search by names, contact or location"
+                  placeholder="Search your area or a place"
                   className="w-full h-full bg-transparent pl-10 pr-4 text-[13px] text-zinc-200 focus:outline-none placeholder:text-zinc-500"
                 />
                 {isSearching && (
@@ -1623,25 +1860,25 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-3 md:gap-8 shrink-0">
-          {/* ── ACTIVE NINJAS (coming soon) ── */}
-          <div className="relative hidden sm:flex items-center justify-end gap-3" ref={ninjaDropdownRef}>
+          {/* ── ACTIVE NINJAS (privacy-safe viewport list) ── */}
+          <div className="relative flex items-center justify-end gap-3" ref={ninjaDropdownRef}>
             <button
+              type="button"
               onClick={() => setNinjaDropdownOpen(v => !v)}
               className="flex items-center gap-3 focus:outline-none group"
-              aria-label="Active Ninjas: coming soon"
+              aria-label={activeNinjasTotal > 0 ? `Active Ninjas: ${activeNinjasTotal} in this view` : 'Active Ninjas'}
             >
               <div className="flex-col items-end hidden sm:flex">
                 <span className="text-[10px] font-bold text-emerald-500 uppercase tracking-widest leading-none mb-1">Active Ninjas</span>
-                <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-400 bg-zinc-800/80 border border-zinc-700 rounded-full px-2 py-0.5 leading-none">
-                  Coming soon
+                <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-400 bg-zinc-800/80 border border-zinc-700 rounded-full px-2 py-0.5 leading-none tabular-nums">
+                  {activeNinjasLoading ? '…' : activeNinjasTotal > 0 ? `${activeNinjasTotal} here` : 'None here'}
                 </span>
               </div>
-              <div className="w-10 h-10 rounded-full border-2 border-dashed border-zinc-700 flex items-center justify-center bg-zinc-900 group-hover:border-zinc-500 transition-colors">
-                <Users className="w-4 h-4 text-zinc-500" />
+              <div className={`w-10 h-10 rounded-full border-2 flex items-center justify-center bg-zinc-900 transition-colors ${activeNinjasTotal > 0 ? 'border-emerald-500/40 group-hover:border-emerald-400/70' : 'border-dashed border-zinc-700 group-hover:border-zinc-500'}`}>
+                <Users className={`w-4 h-4 ${activeNinjasTotal > 0 ? 'text-emerald-400' : 'text-zinc-500'}`} />
               </div>
             </button>
 
-            {/* ── NINJA DROPDOWN PANEL ── */}
             <AnimatePresence>
               {ninjaDropdownOpen && (
                 <motion.div
@@ -1649,37 +1886,15 @@ export default function App() {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 8, scale: 0.97 }}
                   transition={{ duration: 0.18, ease: 'easeOut' }}
-                  className="absolute top-[calc(100%+12px)] right-0 w-[300px] bg-[#121212] border border-zinc-800 rounded-2xl shadow-2xl z-[2500] overflow-hidden"
-                  // Close on click outside via useEffect below
+                  className="absolute top-[calc(100%+12px)] right-0 w-[min(320px,calc(100vw-1.5rem))] bg-[#121212] border border-zinc-800 rounded-2xl shadow-2xl z-[2500] overflow-hidden"
                 >
-                  <div className="px-5 pt-4 pb-3 border-b border-zinc-800/80 flex items-center justify-between">
-                    <div>
-                      <p className="text-[11px] font-black uppercase tracking-widest text-zinc-400">Active Ninjas</p>
-                      <p className="text-[13px] font-semibold text-white mt-0.5">Coming soon</p>
-                    </div>
-                    <button
-                      onClick={() => setNinjaDropdownOpen(false)}
-                      aria-label="Close"
-                      className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-500 hover:text-white hover:bg-zinc-800 transition-colors"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  <div className="px-5 py-6 flex flex-col items-center gap-3 text-center">
-                    <div className="w-10 h-10 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center">
-                      <Users className="w-5 h-5 text-zinc-500" />
-                    </div>
-                    <p className="text-sm text-zinc-300 leading-relaxed">
-                      Soon you'll see the Ninjas, our field volunteers, taking action in the area you're viewing on the map.
-                    </p>
-                  </div>
-
-                  <div className="px-5 py-3 border-t border-zinc-800/80">
-                    <p className="text-[10px] text-zinc-600 font-medium">
-                      Field coordinates will not be shared, to protect privacy.
-                    </p>
-                  </div>
+                  <ActiveNinjasPanel
+                    ninjas={activeNinjas}
+                    total={activeNinjasTotal}
+                    truncated={activeNinjasTruncated}
+                    loading={activeNinjasLoading}
+                    onClose={() => setNinjaDropdownOpen(false)}
+                  />
                 </motion.div>
               )}
             </AnimatePresence>
@@ -1687,30 +1902,7 @@ export default function App() {
 
           <div className="h-6 w-[1px] bg-zinc-800 hidden sm:block" />
 
-          {isLoggedIn ? (
-            <motion.button
-              onClick={() => openMobileTab('profile')}
-              initial={{ opacity: 0, x: 10 }}
-              animate={{ opacity: 1, x: 0 }}
-              className="flex items-center gap-3 bg-zinc-900 border border-zinc-800 pl-2 pr-2 md:pr-4 py-1.5 rounded-full hover:bg-zinc-800 transition-colors cursor-pointer shadow-sm hover:shadow-md"
-            >
-              <img
-                src="https://i.pravatar.cc/150?u=admin_arjun"
-                alt="Profile"
-                className="w-7 h-7 rounded-full border border-zinc-700 object-cover"
-              />
-              <span className="text-xs font-bold text-zinc-300 tracking-wide hidden md:inline">
-                Arjun Kumar
-              </span>
-            </motion.button>
-          ) : (
-            <motion.button
-              onClick={() => setShowLogin(true)}
-              className="px-4 md:px-9 py-2 md:py-2.5 bg-white text-black text-xs md:text-sm font-bold rounded-full flex items-center gap-2 hover:bg-zinc-200 transition-all"
-            >
-              Login <ChevronRight className="w-4 h-4 hidden md:inline" strokeWidth={3} />
-            </motion.button>
-          )}
+          {null}
         </div>
       </nav>
 
@@ -1757,12 +1949,15 @@ export default function App() {
               </span>
             </button>
             <button
-              onClick={() => setActiveTab('profile')}
-              className={`p-2 rounded-lg transition-colors relative group ${activeTab === 'profile' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+              onClick={() => {
+                setIsComparing(true);
+                setActiveTab('area');
+              }}
+              className={`p-2 rounded-lg transition-colors relative group ${isComparing ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
             >
-              <Settings className="w-5 h-5" />
+              <Columns2 className="w-5 h-5" />
               <span className="absolute left-full ml-4 px-2 py-1 bg-zinc-800 text-white text-xs font-bold rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-[3000]">
-                Settings & Profile
+                Compare areas
               </span>
             </button>
           </div>
@@ -1772,9 +1967,8 @@ export default function App() {
         <section
           className={
             isMobile
-              ? `fixed inset-x-0 bottom-16 z-[2000] h-[min(72vh,640px)] bg-[#121212] border-t border-zinc-800 rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.55)] flex flex-col overflow-hidden transition-transform duration-300 ease-out ${
-                  mobilePanelOpen ? 'translate-y-0' : 'translate-y-[calc(100%+5rem)] pointer-events-none'
-                }`
+              ? `fixed inset-x-0 bottom-16 z-[2000] h-[min(72vh,640px)] bg-[#121212] border-t border-zinc-800 rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.55)] flex flex-col overflow-hidden transition-transform duration-300 ease-out ${mobilePanelOpen ? 'translate-y-0' : 'translate-y-[calc(100%+5rem)] pointer-events-none'
+              }`
               : 'w-[380px] border-r border-zinc-800 bg-[#121212] flex flex-col z-[1000] shrink-0 overflow-hidden relative'
           }
           aria-hidden={isMobile && !mobilePanelOpen}
@@ -1793,165 +1987,188 @@ export default function App() {
             </div>
           )}
           <div className="flex-1 relative min-h-0 overflow-hidden">
-          <AnimatePresence mode="wait">
-            {activeTab === 'home' && (
-              <motion.div
-                key="tab-home"
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.2 }}
-                className="p-8 flex flex-col gap-6 h-full overflow-y-auto absolute inset-0"
-              >
-                <div className="w-10 h-10 rounded-full bg-zinc-800 flex items-center justify-center shrink-0">
-                  <Info className="w-5 h-5 text-zinc-300" />
-                </div>
-                <div>
-                  <h2 className="text-lg font-medium text-zinc-100 mb-2">Welcome to SamaajData</h2>
-                  <p className="text-sm text-zinc-400 leading-relaxed font-normal">
-                    Samaaj Data exists in service of citizens who choose to act. When a person decides to fix the potholes on their street, map a garbage dump, or understand flooding in their neighbourhood, they need more than intent, they need data, community, and solutions. Samaaj Data equips them with these essentials so that civic and climate action can begin anywhere, by anyone.
-                  </p>
-                </div>
-              </motion.div>
-            )}
+            <AnimatePresence mode="wait">
+              {activeTab === 'home' && (
+                <motion.div
+                  key="tab-home"
+                  initial={{ opacity: 0, x: -20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -20 }}
+                  transition={{ duration: 0.2 }}
+                  className="p-8 flex flex-col gap-6 h-full overflow-y-auto absolute inset-0"
+                >
+                  <div className="w-10 h-10 rounded-full bg-zinc-800 flex items-center justify-center shrink-0">
+                    <Info className="w-5 h-5 text-zinc-300" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-medium text-zinc-100 mb-2">Welcome to SamaajData</h2>
+                    <p className="text-sm text-zinc-400 leading-relaxed font-normal">
+                      Samaaj Data exists in service of citizens who choose to act. When a person decides to fix the potholes on their street, map a garbage dump, or understand flooding in their neighbourhood, they need more than intent, they need data, community, and solutions. Samaaj Data equips them with these essentials so that civic and climate action can begin anywhere, by anyone.
+                    </p>
+                  </div>
+                </motion.div>
+              )}
 
-            {activeTab === 'area' && (
-              <AreaIntelligence 
-                activeAreaIssues={activeAreaIssues}
-                activeAreaActions={activeAreaActions}
-                activeActionFiltersList={activeActionFiltersList}
-                regionAData={regionAData}
-                regionBData={regionBData}
-                impactFilter={activeAreaActionFilter}
-                setImpactFilter={setActiveAreaActionFilter}
-                actionTypeFilter={activeAreaActionTypeFilter}
-                setActionTypeFilter={setActiveAreaActionTypeFilter}
-                ISSUE_CONFIG={ISSUE_CONFIG}
-                setActiveFilters={setActiveFilters}
-                panToRegion={(lat, lng, region = 'A') => {
-                  const targetMap = region === 'B' ? mapInstance2.current : mapInstance.current;
-                  if (targetMap) {
-                    targetMap.flyTo({ center: [lng, lat], zoom: 16, duration: 1500 });
-                  }
-                }}
-                getMapCenter={(region = 'A') => {
-                  const targetMap = region === 'B' ? mapInstance2.current : mapInstance.current;
-                  return targetMap ? targetMap.getCenter() : null;
-                }}
-                mapCenters={mapCenters}
-                onVerifyIssue={handleVerifyIssue}
-                resolvedIssueIds={resolvedIssueIds}
-                isComparing={isComparing}
-                setIsComparing={setIsComparing}
-                onIssueSelect={async (id) => {
-                  setActiveTab('problem');
-                  try {
-                    const response = await fetch(`${API_BASE}/api/point/${id}`);
-                    if (response.ok) {
-                      const data = await response.json();
-                      setSelectedIssue(data);
+              {activeTab === 'area' && (
+                <AreaIntelligence
+                  activeAreaIssues={activeAreaIssues}
+                  activeAreaActions={activeAreaActions}
+                  activeActionFiltersList={activeActionFiltersList}
+                  regionAData={regionAData}
+                  regionBData={regionBData}
+                  impactFilter={activeAreaActionFilter}
+                  setImpactFilter={setActiveAreaActionFilter}
+                  actionTypeFilter={activeAreaActionTypeFilter}
+                  setActionTypeFilter={setActiveAreaActionTypeFilter}
+                  ISSUE_CONFIG={ISSUE_CONFIG}
+                  setActiveFilters={setActiveFilters}
+                  panToRegion={(lat, lng, region = 'A') => {
+                    const targetMap = region === 'B' ? mapInstance2.current : mapInstance.current;
+                    if (targetMap) {
+                      targetMap.flyTo({ center: [lng, lat], zoom: 16, duration: 1500 });
                     }
-                  } catch (err) {
-                    console.error("Failed to fetch point data", err);
-                  }
-                }}
-              />
-            )}
+                  }}
+                  getMapCenter={(region = 'A') => {
+                    const targetMap = region === 'B' ? mapInstance2.current : mapInstance.current;
+                    return targetMap ? targetMap.getCenter() : null;
+                  }}
+                  getMapBounds={(region = 'A') => {
+                    const targetMap = region === 'B' ? mapInstance2.current : mapInstance.current;
+                    if (!targetMap) return null;
+                    try {
+                      const b = targetMap.getBounds();
+                      if (!b) return null;
+                      return {
+                        west: b.getWest(),
+                        south: b.getSouth(),
+                        east: b.getEast(),
+                        north: b.getNorth(),
+                      };
+                    } catch (e) {
+                      return null;
+                    }
+                  }}
+                  mapCenters={mapCenters}
+                  onVerifyIssue={handleVerifyIssue}
+                  resolvedIssueIds={resolvedIssueIds}
+                  isComparing={isComparing}
+                  setIsComparing={setIsComparing}
+                  onIssueSelect={async (id) => {
+                    setActiveTab('problem');
+                    try {
+                      const response = await fetch(`${API_BASE}/api/point/${id}`);
+                      if (response.ok) {
+                        const data = await response.json();
+                        setSelectedIssue(data);
+                      }
+                    } catch (err) {
+                      console.error("Failed to fetch point data", err);
+                    }
+                  }}
+                  onWardInfo={openWardAtMapCentre}
+                />
+              )}
 
-            {activeTab === 'problem' && !selectedIssue && !isLoadingIssue && (
-              <motion.div
-                key="tab-problem-empty"
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.2 }}
-                className="p-8 flex flex-col items-center justify-center h-full text-center absolute inset-0"
-              >
-                <div className="w-16 h-16 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center mb-6">
-                  <AlertCircle className="w-6 h-6 text-zinc-600" />
-                </div>
-                <h2 className="text-lg font-medium text-zinc-300 mb-2">No Issue Selected</h2>
-                <p className="text-sm text-zinc-500 leading-relaxed max-w-[240px]">
-                  Select an active incident pin on the map to view detailed reports and initiate resolution protocols.
-                </p>
-              </motion.div>
-            )}
+              {activeTab === 'problem' && !selectedIssue && !isLoadingIssue && (
+                <motion.div
+                  key="tab-problem-empty"
+                  initial={{ opacity: 0, x: -20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -20 }}
+                  transition={{ duration: 0.2 }}
+                  className="p-8 flex flex-col items-center justify-center h-full text-center absolute inset-0"
+                >
+                  <div className="w-16 h-16 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center mb-6">
+                    <MapPin className="w-6 h-6 text-zinc-500" />
+                  </div>
+                  <h2 className="text-lg font-medium text-zinc-300 mb-2">Tap a pin on the map</h2>
+                  <p className="text-sm text-zinc-500 leading-relaxed max-w-[260px]">
+                    Choose any point to see what’s there — schools, health centres, street issues, and more.
+                  </p>
+                  {isMobile && (
+                    <button
+                      type="button"
+                      onClick={() => setMobilePanelOpen(false)}
+                      className="mt-6 min-h-[44px] px-5 rounded-xl border border-zinc-700 text-sm font-semibold text-zinc-200 hover:bg-zinc-800/60 transition-colors"
+                    >
+                      Show map
+                    </button>
+                  )}
+                </motion.div>
+              )}
 
-            {/* GOOGLE TIER: Optimistic Skeleton Loader — appears the millisecond user clicks a marker */}
-            {activeTab === 'problem' && isLoadingIssue && !selectedIssue && (
-              <motion.div
-                key="tab-problem-skeleton"
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.15 }}
-                className="flex flex-col h-full absolute inset-0 bg-[#121212] z-10 overflow-hidden"
-              >
-                {/* Skeleton Image */}
-                <div className="w-full h-64 bg-zinc-900 shrink-0 relative overflow-hidden">
-                  <div className="absolute inset-0 bg-gradient-to-r from-zinc-900 via-zinc-800 to-zinc-900 animate-[shimmer_1.5s_ease-in-out_infinite]" style={{ backgroundSize: '200% 100%' }} />
-                  {/* Loading indicator overlay */}
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <div className="w-8 h-8 rounded-full border-2 border-zinc-700 border-t-white animate-spin opacity-60" />
+              {/* GOOGLE TIER: Optimistic Skeleton Loader — appears the millisecond user clicks a marker */}
+              {activeTab === 'problem' && isLoadingIssue && !selectedIssue && (
+                <motion.div
+                  key="tab-problem-skeleton"
+                  initial={{ opacity: 0, x: 20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.15 }}
+                  className="flex flex-col h-full absolute inset-0 bg-[#121212] z-10 overflow-hidden"
+                >
+                  {/* Skeleton Image */}
+                  <div className="w-full h-64 bg-zinc-900 shrink-0 relative overflow-hidden">
+                    <div className="absolute inset-0 bg-gradient-to-r from-zinc-900 via-zinc-800 to-zinc-900 animate-[shimmer_1.5s_ease-in-out_infinite]" style={{ backgroundSize: '200% 100%' }} />
+                    {/* Loading indicator overlay */}
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <div className="w-8 h-8 rounded-full border-2 border-zinc-700 border-t-white animate-spin opacity-60" />
+                    </div>
                   </div>
-                </div>
-                {/* Skeleton Content */}
-                <div className="p-6 flex flex-col gap-5">
-                  <div className="flex flex-col gap-2">
-                    <div className="h-7 w-3/4 bg-zinc-800 rounded-lg animate-pulse" />
-                    <div className="h-4 w-full bg-zinc-900 rounded-lg animate-pulse" />
-                    <div className="h-4 w-2/3 bg-zinc-900 rounded-lg animate-pulse" />
+                  {/* Skeleton Content */}
+                  <div className="p-6 flex flex-col gap-5">
+                    <div className="flex flex-col gap-2">
+                      <div className="h-7 w-3/4 bg-zinc-800 rounded-lg animate-pulse" />
+                      <div className="h-4 w-full bg-zinc-900 rounded-lg animate-pulse" />
+                      <div className="h-4 w-2/3 bg-zinc-900 rounded-lg animate-pulse" />
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="h-20 bg-zinc-900/60 border border-zinc-800 rounded-2xl animate-pulse" />
+                      <div className="h-20 bg-zinc-900/60 border border-zinc-800 rounded-2xl animate-pulse" />
+                    </div>
+                    <div className="flex flex-col gap-3">
+                      <div className="h-4 w-1/2 bg-zinc-900 rounded animate-pulse" />
+                      <div className="h-16 bg-zinc-900/40 border border-emerald-900/20 rounded-2xl animate-pulse" />
+                      <div className="h-16 bg-zinc-900/40 border border-indigo-900/20 rounded-2xl animate-pulse" />
+                      <div className="h-16 bg-zinc-900/40 border border-amber-900/20 rounded-2xl animate-pulse" />
+                    </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="h-20 bg-zinc-900/60 border border-zinc-800 rounded-2xl animate-pulse" />
-                    <div className="h-20 bg-zinc-900/60 border border-zinc-800 rounded-2xl animate-pulse" />
-                  </div>
-                  <div className="flex flex-col gap-3">
-                    <div className="h-4 w-1/2 bg-zinc-900 rounded animate-pulse" />
-                    <div className="h-16 bg-zinc-900/40 border border-emerald-900/20 rounded-2xl animate-pulse" />
-                    <div className="h-16 bg-zinc-900/40 border border-indigo-900/20 rounded-2xl animate-pulse" />
-                    <div className="h-16 bg-zinc-900/40 border border-amber-900/20 rounded-2xl animate-pulse" />
-                  </div>
-                </div>
-                <style>{`
+                  <style>{`
                   @keyframes shimmer {
                     0% { background-position: 200% 0; }
                     100% { background-position: -200% 0; }
                   }
                 `}</style>
-              </motion.div>
-            )}
+                </motion.div>
+              )}
 
-            {activeTab === 'problem' && selectedIssue && (
-              <ActionEngine
-                selectedIssue={selectedIssue}
-                closeCard={() => {
-                  setSelectedIssue(null);
-                  setActiveTab('area');
-                }}
-                ISSUE_CONFIG={ISSUE_CONFIG}
-                onActionComplete={(id) => setResolvedIssueIds(prev => [...prev, id])}
-              />
-            )}
+              {activeTab === 'problem' && selectedIssue && (
+                <ActionEngine
+                  selectedIssue={selectedIssue}
+                  closeCard={() => {
+                    setSelectedIssue(null);
+                    setActiveTab('area');
+                  }}
+                  ISSUE_CONFIG={ISSUE_CONFIG}
+                  onActionComplete={(id) => setResolvedIssueIds(prev => [...prev, id])}
+                />
+              )}
 
 
 
-            {activeTab === 'assistant' && (
-              <AssistantComingSoon initialQuery={pendingQuery} />
-            )}
+              {activeTab === 'assistant' && (
+                <ClaudeConnectPanel />
+              )}
 
-            {activeTab === 'profile' && (
-              <UserProfile />
-            )}
-          </AnimatePresence>
+            </AnimatePresence>
           </div>
         </section>
 
         {/* --- MAP ENGINE (Dual WebGL Architecture) --- */}
         <div className="flex-1 relative bg-[#0A0A0A] z-0 flex" style={{ width: '100%', height: '100%' }}>
-          
+
           {/* Primary Viewport (Map 1) */}
-          <motion.div 
+          <motion.div
             className={isMobile && isComparing ? 'absolute inset-0' : 'relative h-full'}
             onMouseEnter={() => !isMobile && setActiveViewport('A')}
             animate={{
@@ -1966,15 +2183,15 @@ export default function App() {
             transition={{ type: 'spring', bounce: 0, duration: 0.5, ease: "easeInOut" }}
           >
             <div ref={mapRef} className="absolute inset-0 z-0" style={{ width: '100%', height: '100%', display: 'block' }} />
-            
+
             {/* Primary Viewport Badge (only visible in comparison mode on desktop) */}
             <AnimatePresence>
               {isComparing && !isMobile && (
-                <motion.div 
+                <motion.div
                   initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }}
                   className="absolute bottom-6 left-1/2 -translate-x-1/2 px-5 py-2 rounded-full bg-white shadow-2xl z-[400] pointer-events-none"
                 >
-                  <span className="text-xs font-black tracking-widest uppercase text-black">Region A</span>
+                  <span className="text-xs font-black tracking-widest uppercase text-black">This area</span>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -1983,7 +2200,7 @@ export default function App() {
           {/* Secondary Viewport (Map 2) */}
           <AnimatePresence>
             {isComparing && (
-              <motion.div 
+              <motion.div
                 initial={isMobile ? { opacity: 0 } : { width: '0%', opacity: 0 }}
                 animate={
                   isMobile
@@ -2008,72 +2225,109 @@ export default function App() {
                 {!isMobile && (
                   <div className="absolute top-0 bottom-0 left-0 w-[2px] bg-white z-[500] pointer-events-none">
                     <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 bg-white rounded-full flex items-center justify-center shadow-2xl">
-                       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#000000" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"/><path d="m15 9 6-6"/></svg>
+                      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#000000" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M16 3h5v5" /><path d="M8 3H3v5" /><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3" /><path d="m15 9 6-6" /></svg>
                     </div>
                   </div>
                 )}
 
                 <div ref={mapRef2} className="absolute inset-0 z-0" style={{ width: '100%', height: '100%', display: 'block' }} />
-                
+
                 {/* Secondary Viewport Badge — desktop only */}
                 {!isMobile && (
                   <div className="absolute bottom-6 left-1/2 -translate-x-1/2 px-5 py-2 rounded-full bg-white shadow-2xl z-[400] pointer-events-none">
-                    <span className="text-xs font-black tracking-widest uppercase text-black">Region B</span>
+                    <span className="text-xs font-black tracking-widest uppercase text-black">Other area</span>
                   </div>
                 )}
               </motion.div>
             )}
           </AnimatePresence>
 
-          {/* Mobile A/B region toggle for Civic Pulse */}
+          {/* Mobile compare: which map you’re editing + exit */}
           {isMobile && isComparing && (
-            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[650] flex items-center rounded-full border border-zinc-700 bg-black/85 backdrop-blur-md p-1 shadow-2xl">
-              <button
-                type="button"
-                onClick={() => setActiveViewport('A')}
-                className={`px-4 py-1.5 rounded-full text-[11px] font-black tracking-widest uppercase transition-colors ${
-                  activeViewport === 'A' ? 'bg-blue-500 text-white' : 'text-zinc-400'
-                }`}
-              >
-                Region A
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveViewport('B')}
-                className={`px-4 py-1.5 rounded-full text-[11px] font-black tracking-widest uppercase transition-colors ${
-                  activeViewport === 'B' ? 'bg-purple-500 text-white' : 'text-zinc-400'
-                }`}
-              >
-                Region B
-              </button>
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[650] flex flex-col items-center gap-2 max-w-[calc(100%-1.5rem)]">
+              <div className="flex items-center rounded-full border border-zinc-700 bg-black/85 backdrop-blur-md p-1 shadow-2xl">
+                <button
+                  type="button"
+                  onClick={() => setActiveViewport('A')}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-bold tracking-wide transition-colors ${activeViewport === 'A' ? 'bg-blue-500 text-white' : 'text-zinc-400'
+                    }`}
+                >
+                  This area
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveViewport('B')}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-bold tracking-wide transition-colors ${activeViewport === 'B' ? 'bg-purple-500 text-white' : 'text-zinc-400'
+                    }`}
+                >
+                  Other area
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-medium text-zinc-400 bg-black/70 px-2.5 py-1 rounded-full border border-zinc-800">
+                  Editing: {activeViewport === 'A' ? 'This area' : 'Other area'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsComparing(false)}
+                  className="text-[10px] font-bold text-white bg-zinc-800 hover:bg-zinc-700 px-2.5 py-1 rounded-full border border-zinc-600 transition-colors"
+                >
+                  Exit compare
+                </button>
+              </div>
             </div>
           )}
 
-          {/* Mobile viewport status chip — same Assets/Issues signal as desktop Area Intelligence */}
-          {isMobile && !mobilePanelOpen && (
+          <AnimatePresence>
+            {pickedPoint && !nukkadOverlay && (
+              <WardPickCard
+                isMobile={isMobile}
+                onSeeWard={openWardAtPin}
+                onClose={() => setPickedPoint(null)}
+              />
+            )}
+          </AnimatePresence>
+
+          {/* Mobile viewport status chip — neighbourhood summary for this map view */}
+          {isMobile && !mobilePanelOpen && !pickedPoint && !isComparing && (
             <button
               type="button"
               onClick={() => openMobileTab('area')}
-              aria-label={`Area status: ${mobileViewportMetrics.totalAssets} assets, ${mobileViewportMetrics.totalChallenges} issues. Open Area Intelligence.`}
-              className="absolute left-3 bottom-4 z-[600] flex items-center gap-3 pl-3.5 pr-3 py-2.5 rounded-2xl bg-black/85 backdrop-blur-md border border-zinc-700 shadow-2xl active:scale-[0.98] transition-transform"
+              aria-label={`Neighbourhood summary: ${mobileViewportMetrics.totalAssets} places, ${mobileViewportMetrics.totalChallenges} issues. Open area summary.`}
+              className="absolute left-3 bottom-4 z-[600] flex flex-col items-stretch gap-1.5 pl-3.5 pr-3 py-2.5 rounded-2xl bg-black/85 backdrop-blur-md border border-zinc-700 shadow-2xl active:scale-[0.98] transition-transform max-w-[min(100%,16rem)]"
             >
-              <div className="flex flex-col items-start">
-                <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-500 leading-none mb-1">Assets</span>
-                <span className="text-sm font-bold text-emerald-400 leading-none tabular-nums">{formatChipMetric(mobileViewportMetrics.totalAssets)}</span>
-              </div>
-              <div className="w-px h-7 bg-zinc-700" />
-              <div className="flex flex-col items-start">
-                <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-500 leading-none mb-1">Issues</span>
-                <span className={`text-sm font-bold leading-none tabular-nums ${mobileViewportMetrics.totalChallenges > 0 ? 'text-amber-400' : 'text-zinc-300'}`}>
-                  {formatChipMetric(mobileViewportMetrics.totalChallenges)}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 pl-1">
-                <span className={`w-1.5 h-1.5 rounded-full ${mobileViewportMetrics.totalChallenges > 0 ? 'bg-amber-500' : 'bg-emerald-500'}`} />
-                <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
+              <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-500 leading-none">This view</span>
+              <div className="flex items-center gap-3">
+                <div className="flex flex-col items-start">
+                  <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-500 leading-none mb-1">Places</span>
+                  <span className="text-sm font-bold text-emerald-400 leading-none tabular-nums">{formatChipMetric(mobileViewportMetrics.totalAssets)}</span>
+                </div>
+                <div className="w-px h-7 bg-zinc-700" />
+                <div className="flex flex-col items-start">
+                  <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-500 leading-none mb-1">Issues</span>
+                  <span className={`text-sm font-bold leading-none tabular-nums ${mobileViewportMetrics.totalChallenges > 0 ? 'text-amber-400' : 'text-zinc-300'}`}>
+                    {formatChipMetric(mobileViewportMetrics.totalChallenges)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 pl-1">
+                  <span className={`w-1.5 h-1.5 rounded-full ${mobileViewportMetrics.totalChallenges > 0 ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                  <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
+                </div>
               </div>
             </button>
           )}
+
+          {/* Data Health empty state: every selected value has zero datasets (e.g. nothing is verified yet) */}
+          {verificationFilters.length > 0 && verificationOptions.length > 0 &&
+            verificationOptions.filter(o => verificationFilters.includes(o.name)).every(o => o.count === 0) && (
+              <div className="absolute inset-0 z-[400] flex items-center justify-center pointer-events-none">
+                <div className="px-4 py-2 rounded-full bg-black/85 border border-zinc-700 text-sm text-zinc-300 shadow-2xl">
+                  {VERIFICATION_FILTER.emptyText(
+                    (VERIFICATION_FILTER.values[verificationFilters[0]] || { label: verificationFilters[0] }).label
+                  )}
+                </div>
+              </div>
+            )}
 
           {/* Zoom controls — act on the viewport under the cursor in compare mode */}
           <div className={`absolute right-3 md:right-6 z-[600] flex flex-col rounded-2xl overflow-hidden border border-zinc-700 bg-black/80 backdrop-blur-md shadow-2xl ${isMobile ? 'bottom-4' : 'bottom-28'}`}>
@@ -2101,15 +2355,22 @@ export default function App() {
             {/* Dataset filter: categories → subcategories, built from the data */}
             <div className="relative" ref={datasetDropdownRef}>
               <button
-                onClick={() => { setDatasetDropdownOpen(!datasetDropdownOpen); setDatasetSearch(''); }}
-                className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-colors border ${
-                  datasetFilters.length > 0 || datasetDropdownOpen
+                onClick={() => {
+                  const next = !datasetDropdownOpen;
+                  setDatasetDropdownOpen(next);
+                  setDatasetSearch('');
+                  if (next) { setVerificationDropdownOpen(false); setDropdownOpen(false); }
+                }}
+                className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-colors border ${datasetFilters.length > 0 || verificationFilters.length > 0 || datasetDropdownOpen
                     ? 'bg-zinc-100 text-zinc-900 border-zinc-100 shadow-md'
                     : 'bg-black/80 backdrop-blur-md text-zinc-300 border-zinc-700 hover:border-zinc-500 hover:bg-black'
-                }`}
+                  }`}
               >
                 <Layers className="w-4 h-4" />
-                {datasetFilters.length > 0 ? `Datasets (${datasetFilters.length})` : 'All datasets'}
+                {(() => {
+                  const n = datasetFilters.length + verificationFilters.length;
+                  return n > 0 ? `Map layers (${n})` : 'Map layers';
+                })()}
                 <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${datasetDropdownOpen ? 'rotate-180' : ''}`} />
               </button>
 
@@ -2120,7 +2381,7 @@ export default function App() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 10, scale: 0.95 }}
                     transition={{ duration: 0.15 }}
-                    className="absolute top-full mt-2 left-0 w-[min(320px,calc(100vw-1.5rem))] max-h-[min(560px,70vh)] bg-[#121212] border border-zinc-800 rounded-xl shadow-2xl overflow-hidden z-[700] flex flex-col"
+                    className="absolute top-full mt-2 left-0 w-[min(340px,calc(100vw-1.5rem))] max-h-[min(70vh,640px)] bg-[#121212] border border-zinc-800 rounded-xl shadow-2xl overflow-hidden z-[700] flex flex-col"
                   >
                     <div className="px-3 pt-3 pb-2">
                       <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-700">
@@ -2141,8 +2402,11 @@ export default function App() {
                       </div>
                     </div>
 
+                    <div className="px-3 pt-1 pb-1">
+                      <p className="text-[11px] text-zinc-500 leading-snug">Choose what appears on the map. A simple neighbourhood set is on by default.</p>
+                    </div>
                     <div className="px-3 py-1.5 flex items-center justify-between">
-                      <span className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Categories</span>
+                      <span className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">What to show</span>
                       <span className="text-[9px] font-bold text-zinc-600 uppercase tracking-widest">{hasViewportCounts ? 'In view' : 'Points'}</span>
                     </div>
 
@@ -2168,9 +2432,8 @@ export default function App() {
                                 <button
                                   onClick={() => toggleDatasetCategory(cat)}
                                   title={selection === 'none' ? `Show all of ${cat.name}` : `Remove ${cat.name}`}
-                                  className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
-                                    selection === 'none' ? 'border-zinc-600' : 'bg-emerald-500 border-emerald-500'
-                                  }`}
+                                  className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${selection === 'none' ? 'border-zinc-600' : 'bg-emerald-500 border-emerald-500'
+                                    }`}
                                 >
                                   {selection === 'all' && <Check className="w-3 h-3 text-zinc-900" />}
                                   {selection === 'some' && <Minus className="w-3 h-3 text-zinc-900" />}
@@ -2215,221 +2478,90 @@ export default function App() {
                       )}
                     </div>
 
-                    {datasetFilters.length > 0 && (
-                      <div className="px-4 py-2.5 border-t border-zinc-800 flex items-center justify-between">
-                        <span className="text-xs text-zinc-500">{datasetFilters.length} selected</span>
-                        <button
-                          onClick={() => setDatasetFilters([])}
-                          className="text-xs text-zinc-400 hover:text-white transition-colors font-medium"
-                        >
-                          Clear all
-                        </button>
-                      </div>
-                    )}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {/* Active dataset chips */}
-            {datasetFilters.slice(0, 3).map(key => {
-              const [cat, sub] = splitFacetKey(key);
-              const label = sub === ALL_SUBCATEGORIES ? cat : `${cat} › ${sub}`;
-              return (
-                <span
-                  key={key}
-                  className="flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-full text-xs font-medium bg-black/80 backdrop-blur-md text-zinc-200 border border-zinc-700"
-                >
-                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: colorForName(cat, ISSUE_CONFIG) }} />
-                  <span className="truncate max-w-[120px] md:max-w-[180px]">{label}</span>
-                  <button
-                    onClick={() => setDatasetFilters(prev => prev.filter(k => k !== key))}
-                    title={`Remove ${label}`}
-                    className="text-zinc-500 hover:text-white"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              );
-            })}
-            {datasetFilters.length > 3 && (
-              <button
-                onClick={() => setDatasetDropdownOpen(true)}
-                className="px-3 py-1.5 rounded-full text-xs font-medium bg-black/80 backdrop-blur-md text-zinc-400 border border-zinc-700 hover:text-white"
-              >
-                +{datasetFilters.length - 3} more
-              </button>
-            )}
-
-            {/* Civic action filters — only when action data exists */}
-            {(filterTree.hasActions || activeFilters.length > 0 || activeAreaTopicFilter !== 'All Topics') && (
-            <div className="relative">
-              <button
-                onClick={() => { setDropdownOpen(!dropdownOpen); setFilterSearchQuery(''); }}
-                className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-colors border ${
-                  activeFilters.some(f => SECONDARY_FILTERS.includes(f)) || dropdownOpen
-                    ? 'bg-zinc-800 text-zinc-100 border-zinc-600'
-                    : 'bg-black/80 backdrop-blur-md text-zinc-300 border-zinc-700 hover:border-zinc-500 hover:bg-black'
-                }`}
-              >
-                {activeFilters.filter(f => SECONDARY_FILTERS.includes(f)).length > 0
-                  ? `More (${activeFilters.filter(f => SECONDARY_FILTERS.includes(f)).length})`
-                  : 'More'}
-                <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${dropdownOpen ? 'rotate-180' : ''}`} />
-              </button>
-
-              <AnimatePresence>
-                {dropdownOpen && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                    transition={{ duration: 0.15 }}
-                    className="absolute top-full mt-2 left-0 w-[min(300px,calc(100vw-1.5rem))] max-h-[min(560px,70vh)] bg-[#121212] border border-zinc-800 rounded-xl shadow-2xl overflow-hidden z-[700] flex flex-col"
-                  >
-                    {/* Search Input */}
-                    <div className="px-3 pt-3 pb-2">
-                      <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-700">
-                        <Search className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                        <input
-                          autoFocus
-                          type="text"
-                          value={filterSearchQuery}
-                          onChange={e => setFilterSearchQuery(e.target.value)}
-                          placeholder="Search filters..."
-                          className="w-full bg-transparent text-sm text-zinc-200 placeholder-zinc-500 outline-none"
-                        />
-                        {filterSearchQuery && (
-                          <button onClick={() => setFilterSearchQuery('')}>
-                            <X className="w-3 h-3 text-zinc-500 hover:text-zinc-300" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* ── Section 1: CIVIC DOMAINS ── */}
-                    <div className="px-3 py-1.5 flex items-center gap-2">
-                      <span className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Civic Domains</span>
-                      {activeFilters.filter(f => SECONDARY_FILTERS.includes(f)).length > 0 && (
-                        <span className="text-[9px] font-bold text-emerald-500 bg-emerald-500/10 px-1.5 rounded-full">
-                          {activeFilters.filter(f => SECONDARY_FILTERS.includes(f)).length} active
-                        </span>
-                      )}
-                    </div>
-                    <div className="max-h-48 overflow-y-auto pb-1 [&::-webkit-scrollbar]:hidden">
-                      {SECONDARY_FILTERS
-                        .filter(f => f.toLowerCase().includes(filterSearchQuery.toLowerCase()))
-                        .map(filter => {
-                          const isActive = activeFilters.includes(filter);
-                          const cfg = ISSUE_CONFIG[filter];
-                          const IconComp = cfg?.icon;
-                          return (
+                    {verificationOptions.length > 0 && (
+                      <div className="border-t border-zinc-800 px-3 py-3">
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">{VERIFICATION_FILTER.title}</span>
+                          {verificationFilters.length > 0 && (
                             <button
-                              key={filter}
-                              onClick={() => toggleFilter(filter)}
-                              className={`w-full text-left px-4 py-2.5 flex items-center justify-between gap-3 transition-colors group ${
-                                isActive
-                                  ? 'bg-zinc-800 text-white'
-                                  : 'text-zinc-300 hover:bg-zinc-800/60 hover:text-white'
-                              }`}
+                              type="button"
+                              onClick={() => setVerificationFilters([])}
+                              className="text-[10px] text-zinc-500 hover:text-white"
                             >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                {IconComp && (
-                                  <span style={{ color: cfg?.color || '#71717a' }}>
-                                    <IconComp className="w-3.5 h-3.5 shrink-0" />
-                                  </span>
-                                )}
-                                <span className="truncate text-xs font-medium">{filter}</span>
-                              </div>
-                              {isActive && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                              Clear
                             </button>
-                          );
-                        })
-                      }
-                      {SECONDARY_FILTERS.filter(f => f.toLowerCase().includes(filterSearchQuery.toLowerCase())).length === 0 && (
-                        <p className="px-4 py-2 text-xs text-zinc-600 italic">No domains match</p>
-                      )}
-                    </div>
-
-                    {/* ── Section 2: ACTION TOPICS ── */}
-                    {(activeActionFiltersList.topics || []).length > 0 && (
-                      <>
-                        <div className="px-3 py-1.5 flex items-center gap-2 border-t border-zinc-800">
-                          <span className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Action Topics in View</span>
-                          {activeAreaTopicFilter !== 'All Topics' && (
-                            <span className="text-[9px] font-bold text-purple-400 bg-purple-500/10 px-1.5 rounded-full">1 active</span>
                           )}
                         </div>
-                        <div className="max-h-44 overflow-y-auto pb-1 [&::-webkit-scrollbar]:hidden">
-                          {(activeActionFiltersList.topics || [])
-                            .filter(t => t.toLowerCase().includes(filterSearchQuery.toLowerCase()))
-                            .map(topic => {
-                              const isTopicActive = activeAreaTopicFilter === topic;
-                              return (
-                                <button
-                                  key={topic}
-                                  onClick={() => {
-                                    setActiveAreaTopicFilter(isTopicActive ? 'All Topics' : topic);
-                                    setDropdownOpen(false);
-                                  }}
-                                  className={`w-full text-left px-4 py-2 flex items-center justify-between gap-3 transition-colors ${
-                                    isTopicActive
-                                      ? 'bg-purple-500/10 text-purple-300'
-                                      : 'text-zinc-400 hover:bg-zinc-800/60 hover:text-white'
-                                  }`}
-                                >
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <Zap className="w-3 h-3 shrink-0 text-purple-500/60" />
-                                    <span className="truncate text-xs">{topic}</span>
-                                  </div>
-                                  {isTopicActive && <Check className="w-3.5 h-3.5 text-purple-400 shrink-0" />}
-                                </button>
-                              );
-                            })
-                          }
-                          {(activeActionFiltersList.topics || []).filter(t => t.toLowerCase().includes(filterSearchQuery.toLowerCase())).length === 0 && filterSearchQuery && (
-                            <p className="px-4 py-2 text-xs text-zinc-600 italic">No topics match</p>
-                          )}
+                        <div className="flex flex-col gap-1">
+                          {verificationOptions.map(opt => {
+                            const meta = VERIFICATION_FILTER.values[opt.name] || { label: opt.name, color: '#71717a' };
+                            const checked = verificationFilters.includes(opt.name);
+                            return (
+                              <button
+                                key={opt.name}
+                                type="button"
+                                onClick={() => setVerificationFilters(prev =>
+                                  checked ? prev.filter(n => n !== opt.name) : [...prev, opt.name]
+                                )}
+                                className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left ${checked ? 'bg-zinc-800/70' : 'hover:bg-zinc-800/40'}`}
+                              >
+                                <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${checked ? 'bg-emerald-500 border-emerald-500' : 'border-zinc-600'}`}>
+                                  {checked && <Check className="w-2.5 h-2.5 text-zinc-900" />}
+                                </span>
+                                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: meta.color }} />
+                                <span className="text-xs text-zinc-300 flex-1 truncate">{meta.label}</span>
+                                <span className="text-[10px] font-mono text-zinc-500">{opt.count.toLocaleString()}</span>
+                              </button>
+                            );
+                          })}
                         </div>
-                      </>
-                    )}
-
-                    {/* Footer: active count + clear */}
-                    {(activeFilters.some(f => SECONDARY_FILTERS.includes(f)) || activeAreaTopicFilter !== 'All Topics') && (
-                      <div className="px-4 py-2.5 border-t border-zinc-800 flex items-center justify-between">
-                        <span className="text-xs text-zinc-500">
-                          {activeFilters.filter(f => SECONDARY_FILTERS.includes(f)).length > 0 && `${activeFilters.filter(f => SECONDARY_FILTERS.includes(f)).length} domain${activeFilters.filter(f => SECONDARY_FILTERS.includes(f)).length > 1 ? 's' : ''}`}
-                          {activeAreaTopicFilter !== 'All Topics' && `${activeFilters.some(f => SECONDARY_FILTERS.includes(f)) ? ' · ' : ''}1 topic`}
-                        </span>
-                        <button
-                          onClick={() => {
-                            setActiveFilters(prev => prev.filter(f => !SECONDARY_FILTERS.includes(f)));
-                            setActiveAreaTopicFilter('All Topics');
-                          }}
-                          className="text-xs text-zinc-400 hover:text-white transition-colors font-medium"
-                        >
-                          Clear all
-                        </button>
                       </div>
                     )}
+
+                    <div className="px-4 py-2.5 border-t border-zinc-800 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            citizenDefaultsAppliedRef.current = true;
+                            setDatasetFilters(buildCitizenDefaultFilters(filterTree.categories));
+                            setVerificationFilters([]);
+                          }}
+                          className="text-xs text-emerald-400/90 hover:text-emerald-300 font-medium"
+                        >
+                          Recommended
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setDatasetFilters([]); setVerificationFilters([]); }}
+                          className="text-xs text-zinc-400 hover:text-white transition-colors font-medium"
+                        >
+                          Show all
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setDatasetDropdownOpen(false)}
+                        className="shrink-0 min-h-[36px] px-3 rounded-lg bg-white text-zinc-900 text-xs font-bold hover:bg-zinc-200 transition-colors"
+                      >
+                        Done
+                      </button>
+                    </div>
                   </motion.div>
                 )}
               </AnimatePresence>
             </div>
-            )}
           </div>
 
 
           <AnimatePresence>
             {/* OmniSearch: desktop only — mobile uses bottom-nav AI tab */}
-            {!isMobile && activeTab !== 'assistant' && !isComparing && !dropdownOpen && !datasetDropdownOpen && (
+            {!isMobile && activeTab !== 'assistant' && !isComparing && !dropdownOpen && !datasetDropdownOpen && !verificationDropdownOpen && (
               <OmniSearch
                 onExpand={() => {
-                  setPendingQuery('');
                   setActiveTab('assistant');
                 }}
-                onSend={(query) => {
-                  setPendingQuery(query);
+                onSend={() => {
                   setActiveTab('assistant');
                 }}
               />
@@ -2444,26 +2576,37 @@ export default function App() {
           {[
             { id: 'area', label: 'Explore', Icon: MapIcon },
             { id: 'problem', label: 'Issues', Icon: AlertCircle },
-            { id: 'assistant', label: 'AI', Icon: Sparkles },
+            { id: 'assistant', label: 'Ask Claude', Icon: Sparkles },
             { id: 'home', label: 'About', Icon: Info },
-            { id: 'profile', label: 'Profile', Icon: Settings },
+            { id: 'compare', label: 'Compare', Icon: Columns2 },
           ].map(({ id, label, Icon }) => {
-            const active = activeTab === id && mobilePanelOpen;
+            const active = id === 'compare'
+              ? isComparing && mobilePanelOpen && activeTab === 'area'
+              : activeTab === id && mobilePanelOpen;
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => {
+                  if (id === 'compare') {
+                    if (isComparing && mobilePanelOpen && activeTab === 'area') {
+                      setIsComparing(false);
+                      setMobilePanelOpen(false);
+                    } else {
+                      setIsComparing(true);
+                      openMobileTab('area');
+                    }
+                    return;
+                  }
                   if (activeTab === id && mobilePanelOpen) setMobilePanelOpen(false);
                   else openMobileTab(id);
                 }}
-                className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold tracking-wide ${
-                  active
+                className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold tracking-wide ${active
                     ? id === 'assistant'
                       ? 'text-emerald-400'
                       : 'text-white'
                     : 'text-zinc-500'
-                }`}
+                  }`}
               >
                 <Icon className="w-5 h-5" />
                 {label}
@@ -2482,18 +2625,43 @@ export default function App() {
             exit={{ opacity: 0, scale: 0.9, y: 20 }}
             className={`fixed left-1/2 -translate-x-1/2 bg-zinc-900 border border-zinc-700 text-white px-6 py-3 rounded-full shadow-2xl z-[4000] flex items-center gap-3 ${isMobile ? 'bottom-20' : 'bottom-10'}`}
           >
-            <Lock className="w-4 h-4 text-zinc-400" />
             <span className="text-sm font-medium">{toastMessage}</span>
             <button
-              onClick={() => {
-                setToastMessage(null);
-                setShowLogin(true);
-              }}
-              className="ml-2 text-blue-400 font-bold text-sm hover:text-blue-300 uppercase tracking-widest"
+              onClick={() => setToastMessage(null)}
+              className="ml-2 text-zinc-400 font-bold text-sm hover:text-white uppercase tracking-widest"
             >
-              Login
+              OK
             </button>
           </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showFirstVisitIntro && (
+          <FirstVisitIntro
+            key="first-visit-intro"
+            onDismiss={() => setShowFirstVisitIntro(false)}
+            onSearchArea={() => {
+              setMobilePanelOpen(false);
+              setTimeout(() => searchInputRef.current?.focus(), 50);
+            }}
+            onBrowseMap={() => {
+              openMobileTab('area');
+            }}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {nukkadOverlay && (
+          <NukkadWardOverlay
+            key="nukkad-ward"
+            lat={nukkadOverlay.lat}
+            lng={nukkadOverlay.lng}
+            mode={nukkadOverlay.mode}
+            isMobile={isMobile}
+            onClose={() => setNukkadOverlay(null)}
+          />
         )}
       </AnimatePresence>
 

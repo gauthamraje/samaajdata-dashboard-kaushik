@@ -124,6 +124,8 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
     }
   };
 
+  const [sharePlaceState, setSharePlaceState] = useState('idle'); // idle | done | error
+
   // Resolve icon & color from both old mock shape (type) and new API shape (category/subcategory)
   const issueKey = selectedIssue.category || selectedIssue.type;
   const IssueIcon = ISSUE_CONFIG[issueKey]?.icon || ISSUE_CONFIG[selectedIssue.subcategory]?.icon || MapPin;
@@ -150,6 +152,31 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
   const wardLine = loc
     ? [loc['Ward No. '] && `Ward ${(loc['Ward No. '] || '').trim()}`, loc['Sub Division']].filter(Boolean).join(', ')
     : null;
+
+  const handleSharePlace = async () => {
+    const title = selectedIssue.heading || selectedIssue.title || selectedIssue.subcategory || 'Place on SamaajData';
+    const where = locationLine || [
+      selectedIssue.lat != null ? Number(selectedIssue.lat).toFixed(5) : null,
+      selectedIssue.lng != null ? Number(selectedIssue.lng).toFixed(5) : null,
+    ].filter(Boolean).join(', ');
+    const text = where ? `${title} — ${where}` : title;
+    const url = typeof window !== 'undefined' ? window.location.href : '';
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: String(title), text, url: url || undefined });
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url ? `${text}\n${url}` : text);
+      } else {
+        throw new Error('Share unavailable');
+      }
+      setSharePlaceState('done');
+      setTimeout(() => setSharePlaceState('idle'), 2000);
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      setSharePlaceState('error');
+      setTimeout(() => setSharePlaceState('idle'), 2000);
+    }
+  };
 
   // Determine if we have a real image or need a category-branded placeholder
   const hasImage = !!selectedIssue.img;
@@ -435,222 +462,18 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
                   </button>
                 </div>
               ) : (
-                /* Action Engine: Gamified Effort Levers with Google Tonal Tints */
-                <div className="flex flex-col gap-4">
-                  <h3 className="text-[11px] font-bold text-zinc-500 uppercase tracking-widest">How much time can you spare?</h3>
-                  
-                  {/* 10 Seconds - Emerald Tint */}
-                  <button 
-                    onClick={() => setActionLevel('10s')}
-                    className="group relative w-full flex items-center justify-between p-5 rounded-2xl bg-emerald-500/5 hover:bg-emerald-500/10 border border-emerald-500/10 hover:border-emerald-500/30 transition-all text-left overflow-hidden"
+                <div className="flex flex-col gap-3">
+                  <button
+                    type="button"
+                    onClick={handleSharePlace}
+                    className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-white text-zinc-900 text-sm font-bold hover:bg-zinc-200 active:scale-[0.98] transition-all"
                   >
-                    <div className="absolute inset-0 bg-gradient-to-r from-emerald-500/0 via-emerald-500/5 to-emerald-500/0 translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-700 ease-in-out" />
-                    <div className="relative z-10">
-                      <div className="text-base font-bold text-emerald-100 mb-0.5">10 Seconds</div>
-                      <div className="text-xs text-emerald-500/80 font-medium">Verify issue status</div>
-                    </div>
-                    <div className="relative z-10 px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-400 text-xs font-black tracking-wide border border-emerald-500/20 shadow-[0_0_15px_rgba(16,185,129,0.15)]">
-                      +2 XP
-                    </div>
+                    <Share2 className="w-4 h-4" />
+                    {sharePlaceState === 'done' ? 'Copied / shared' : sharePlaceState === 'error' ? 'Couldn’t share' : 'Share this place'}
                   </button>
-                  
-                  {/* 2 Minutes - Indigo Tint */}
-                  <button 
-                    onClick={() => setActionLevel('2m')}
-                    className="group relative w-full flex items-center justify-between p-5 rounded-2xl bg-indigo-500/5 hover:bg-indigo-500/10 border border-indigo-500/10 hover:border-indigo-500/30 transition-all text-left overflow-hidden"
-                  >
-                    <div className="absolute inset-0 bg-gradient-to-r from-indigo-500/0 via-indigo-500/5 to-indigo-500/0 translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-700 ease-in-out" />
-                    <div className="relative z-10">
-                      <div className="text-base font-bold text-indigo-100 mb-0.5">2 Minutes</div>
-                      <div className="text-xs text-indigo-500/80 font-medium">Escalate officially</div>
-                    </div>
-                    <div className="relative z-10 px-3 py-1.5 rounded-lg bg-indigo-500/20 text-indigo-400 text-xs font-black tracking-wide border border-indigo-500/20 shadow-[0_0_15px_rgba(99,102,241,0.15)]">
-                      +10 XP
-                    </div>
-                  </button>
-
-                  {/* Heavy Lifter - Amber Tint */}
-                  <button 
-                    onClick={() => setActionLevel('heavy')}
-                    className="group relative w-full flex items-center justify-between p-5 rounded-2xl bg-amber-500/5 hover:bg-amber-500/10 border border-amber-500/10 hover:border-amber-500/30 transition-all text-left overflow-hidden"
-                  >
-                    <div className="absolute inset-0 bg-gradient-to-r from-amber-500/0 via-amber-500/5 to-amber-500/0 translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-700 ease-in-out" />
-                    <div className="relative z-10">
-                      <div className="text-base font-bold text-amber-100 mb-0.5">Heavy Lifter</div>
-                      <div className="text-xs text-amber-500/80 font-medium">Pipeline resolution</div>
-                    </div>
-                    <div className="relative z-10 px-3 py-1.5 rounded-lg bg-amber-500/20 text-amber-400 text-xs font-black tracking-wide border border-amber-500/20 shadow-[0_0_15px_rgba(245,158,11,0.15)]">
-                      +30 XP
-                    </div>
-                  </button>
-                </div>
-              )}
-            </motion.div>
-          )}
-
-          {/* Solution Paths Based on Effort Level */}
-          {actionLevel && !actionCompleted && (
-            <motion.div
-              key="action-state"
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
-              transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-              className="flex flex-col gap-6"
-            >
-              <button 
-                onClick={() => setActionLevel(null)}
-                className="text-[10px] font-bold text-zinc-500 hover:text-white uppercase tracking-widest flex items-center gap-1.5 w-max transition-colors"
-              >
-                <ArrowLeft className="w-3 h-3" /> Select Different Effort
-              </button>
-
-              {/* 10 Seconds Path (Verify) */}
-              {actionLevel === '10s' && (
-                <div className="flex flex-col gap-6">
-                  <div>
-                    <h4 className="text-lg font-semibold text-white mb-2">Verify Status</h4>
-                    <p className="text-sm text-zinc-400 leading-relaxed">Based on current intelligence, is this <strong className="text-zinc-200">{selectedIssue.type.toLowerCase()}</strong> hazard still active at this exact coordinate?</p>
-                  </div>
-                  <div className="flex gap-4">
-                    <button 
-                      onClick={() => completeAction(2)}
-                      className="flex-1 h-14 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg shadow-emerald-900/20 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
-                    >
-                      <CheckCircle2 className="w-4 h-4" /> Yes, still active
-                    </button>
-                    <button 
-                      onClick={() => completeAction(2)}
-                      className="flex-1 h-14 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-sm shadow-lg shadow-black/20 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
-                    >
-                      <X className="w-4 h-4 text-zinc-400" /> No, it's resolved
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* 2 Minutes Path (Official Report) */}
-              {actionLevel === '2m' && (
-                <div className="flex flex-col gap-6">
-                  <div>
-                    <h4 className="text-lg font-semibold text-white mb-2">Official Escalation</h4>
-                    <p className="text-sm text-zinc-400 leading-relaxed">This will dispatch an automated, geo-tagged threat dossier to the regional civic authority.</p>
-                  </div>
-                  
-                  {/* Google Workspace Style Document Preview */}
-                  <div className="p-5 rounded-2xl bg-[#1e1e1e] border border-zinc-800 shadow-xl relative overflow-hidden">
-                    <div className="absolute top-0 left-0 w-1 h-full bg-indigo-500" />
-                    <div className="flex items-center gap-3 mb-4 pb-4 border-b border-zinc-800/60">
-                      <div className="w-10 h-10 rounded-full bg-indigo-500/20 flex items-center justify-center">
-                        <Mail className="w-5 h-5 text-indigo-400" />
-                      </div>
-                      <div>
-                        <div className="text-xs font-bold text-zinc-300">To: Ward 44 Civic Board</div>
-                        <div className="text-[10px] text-zinc-500 font-mono mt-0.5">system@samaajdata.org</div>
-                      </div>
-                    </div>
-                    <div className="text-sm text-zinc-300 leading-relaxed font-serif">
-                      <strong className="text-white">URGENT:</strong> Verified {selectedIssue.threatLevel.toLowerCase()} threat level incident regarding {selectedIssue.type.toLowerCase()} at exact coordinates [{selectedIssue.lat.toFixed(4)}, {selectedIssue.lng.toFixed(4)}]. Immediate intervention required.
-                    </div>
-                    <div className="mt-4 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-800 border border-zinc-700">
-                      <Camera className="w-3.5 h-3.5 text-zinc-400" />
-                      <span className="text-xs font-medium text-zinc-300">evidence_img.jpg attached</span>
-                    </div>
-                  </div>
-
-                  <button 
-                    onClick={() => completeAction(10)}
-                    className="w-full h-14 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm shadow-lg shadow-indigo-900/20 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
-                  >
-                    Dispatch Official Report
-                  </button>
-                </div>
-              )}
-
-              {/* Heavy Lifter Path (Horizontal Pipeline) */}
-              {actionLevel === 'heavy' && (
-                <div className="flex flex-col gap-6 overflow-hidden">
-                  <div>
-                    <h4 className="text-lg font-semibold text-white mb-2">Ground Operations</h4>
-                    <p className="text-sm text-zinc-400 leading-relaxed">Swipe through the operational pipeline for physical resolution.</p>
-                  </div>
-                  
-                  {/* Pipeline Carousel */}
-                  <div className="relative w-full h-[220px]">
-                    <AnimatePresence mode="wait">
-                      <motion.div
-                        key={activePipelineStep}
-                        initial={{ opacity: 0, x: 50 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        exit={{ opacity: 0, x: -50 }}
-                        transition={{ duration: 0.3, ease: "easeInOut" }}
-                        className="absolute inset-0 p-6 rounded-3xl bg-amber-500/5 border border-amber-500/20 flex flex-col items-center justify-center text-center gap-4"
-                      >
-                        {activePipelineStep === 0 && (
-                          <>
-                            <div className="w-16 h-16 rounded-full bg-amber-500/20 flex items-center justify-center text-amber-400 mb-2">
-                              <ShieldAlert className="w-8 h-8" />
-                            </div>
-                            <h5 className="text-base font-bold text-white">Phase 1: Assess & Secure</h5>
-                            <p className="text-xs text-zinc-400 px-4">Establish a 2-meter safety perimeter. Ensure personal protective equipment (PPE) is worn before approaching.</p>
-                          </>
-                        )}
-                        {activePipelineStep === 1 && (
-                          <>
-                            <div className="w-16 h-16 rounded-full bg-amber-500/20 flex items-center justify-center text-amber-400 mb-2">
-                              <PackageSearch className="w-8 h-8" />
-                            </div>
-                            <h5 className="text-base font-bold text-white">Phase 2: Procure Materials</h5>
-                            <p className="text-xs text-zinc-400 px-4">Locate the nearest civic hardware depot. For {selectedIssue.type.toLowerCase()}, specific industrial binders are required.</p>
-                          </>
-                        )}
-                        {activePipelineStep === 2 && (
-                          <>
-                            <div className="w-16 h-16 rounded-full bg-amber-500/20 flex items-center justify-center text-amber-400 mb-2">
-                              <PenTool className="w-8 h-8" />
-                            </div>
-                            <h5 className="text-base font-bold text-white">Phase 3: Execute & Log</h5>
-                            <p className="text-xs text-zinc-400 px-4">Apply the fix. Capture 'After' evidence. Log the completion to close the threat ticket.</p>
-                          </>
-                        )}
-                      </motion.div>
-                    </AnimatePresence>
-
-                    {/* Navigation Dots */}
-                    <div className="absolute bottom-4 left-0 w-full flex justify-center gap-2">
-                      {[0, 1, 2].map(step => (
-                        <div 
-                          key={step} 
-                          className={`w-2 h-2 rounded-full transition-all ${activePipelineStep === step ? 'bg-amber-400 w-4' : 'bg-zinc-700'}`}
-                        />
-                      ))}
-                    </div>
-
-                    {/* Invisible Hitboxes for Swiping/Clicking */}
-                    <div className="absolute inset-0 flex">
-                      <button 
-                        className="flex-1 h-full cursor-w-resize" 
-                        onClick={() => setActivePipelineStep(prev => Math.max(0, prev - 1))}
-                      />
-                      <button 
-                        className="flex-1 h-full cursor-e-resize" 
-                        onClick={() => setActivePipelineStep(prev => Math.min(2, prev + 1))}
-                      />
-                    </div>
-                  </div>
-
-                  <button 
-                    onClick={() => {
-                      if (activePipelineStep < 2) {
-                        setActivePipelineStep(prev => prev + 1);
-                      } else {
-                        completeAction(30);
-                      }
-                    }}
-                    className="w-full h-14 rounded-2xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-sm shadow-lg shadow-amber-900/20 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
-                  >
-                    {activePipelineStep < 2 ? 'Next Phase' : 'Initiate Ground Ops'}
-                  </button>
+                  <p className="text-[11px] text-zinc-500 text-center leading-relaxed">
+                    Send a link to this pin — useful for neighbours or local groups.
+                  </p>
                 </div>
               )}
             </motion.div>
@@ -678,9 +501,7 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
                 </motion.div>
                 <h4 className="text-xl font-bold text-white tracking-tight relative z-10">Issue Resolved</h4>
                 <p className="text-sm text-zinc-400 relative z-10">
-                  <span className="font-black text-transparent bg-clip-text bg-gradient-to-r from-yellow-400 to-yellow-200">
-                    +{civicPoints} Civic XP
-                  </span> acquired.
+                  Thanks — your update is recorded.
                 </p>
               </div>
 
@@ -704,9 +525,9 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
                   
                   <div className="relative flex-1 p-6 flex flex-col justify-between -mt-6 z-10">
                     <div>
-                      <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-yellow-500/20 border border-yellow-500/30 mb-3 shadow-[0_0_15px_rgba(234,179,8,0.2)]">
-                        <Sparkles className="w-3.5 h-3.5 text-yellow-400" />
-                        <span className="text-[10px] font-black text-yellow-400 tracking-wider">+{civicPoints} XP EARNED</span>
+                      <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-emerald-500/15 border border-emerald-500/25 mb-3">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                        <span className="text-[10px] font-black text-emerald-400 tracking-wider">ACTION RECORDED</span>
                       </div>
                       <h5 className="text-2xl font-black text-white leading-tight mb-2 tracking-tight">
                         {selectedIssue.type} Resolved

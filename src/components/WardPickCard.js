@@ -1,0 +1,43 @@
+import React from 'react';
+import { X } from 'lucide-react';
+import { motion } from 'framer-motion';
+
+/** Mini sheet after tapping/clicking an empty map spot. */
+export default function WardPickCard({ onSeeWard, onClose, isMobile }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 12 }}
+      transition={{ duration: 0.18 }}
+      className={`absolute z-[650] ${
+        isMobile
+          ? 'left-3 right-3 bottom-[4.5rem]'
+          : 'left-1/2 -translate-x-1/2 bottom-6 w-[min(100%-1.5rem,24rem)]'
+      }`}
+      role="region"
+      aria-label="Ward at this pin"
+    >
+      <div className="rounded-2xl border border-zinc-700 bg-[#121212]/95 backdrop-blur-md shadow-2xl p-4">
+        <div className="flex items-start justify-between gap-3 mb-3">
+          <p className="text-base font-medium text-zinc-100">Ward at this pin</p>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Dismiss ward pin"
+            className="w-10 h-10 -mr-1 -mt-1 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-zinc-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <button
+          type="button"
+          onClick={onSeeWard}
+          className="w-full min-h-[48px] rounded-xl border-2 border-orange-400 bg-transparent text-base font-semibold text-zinc-100 hover:bg-orange-400/10 active:scale-[0.98] transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
+        >
+          See this ward
+        </button>
+      </div>
+    </motion.div>
+  );
+}

@@ -102,19 +102,28 @@ export default function AreaComparison({
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: 20 }}
       transition={{ duration: 0.2 }}
-      className="p-8 flex flex-col gap-6 h-full overflow-y-auto absolute inset-0 bg-[#0A0A0A] z-[60] [&::-webkit-scrollbar]:hidden"
+      className="flex flex-col h-full absolute inset-0 bg-[#0A0A0A] z-[60]"
     >
-      <div className="flex flex-col gap-4">
+      {/* Sticky exit — always visible while comparing */}
+      <div className="shrink-0 px-5 pt-5 pb-3 border-b border-zinc-800/80 bg-[#0A0A0A]/95 backdrop-blur-sm flex items-center justify-between gap-3">
         <button
+          type="button"
           onClick={() => setIsComparing(false)}
-          className="flex items-center gap-2 text-xs font-medium text-zinc-500 hover:text-white transition-colors w-max"
+          className="flex items-center gap-2 min-h-[40px] px-3 rounded-lg text-xs font-semibold text-zinc-200 bg-zinc-900 border border-zinc-700 hover:bg-zinc-800 hover:text-white transition-colors"
         >
-          <ArrowLeft className="w-4 h-4" /> Exit Comparison
+          <ArrowLeft className="w-4 h-4" /> Exit compare
         </button>
-        <div>
-          <h2 className="text-xl font-medium text-white tracking-tight mb-1">Compare Areas</h2>
-          <p className="text-sm text-zinc-400">Same metrics for each map viewport.</p>
-        </div>
+        <span className="text-[10px] text-zinc-500 font-medium text-right leading-snug max-w-[12rem]">
+          Pan each map · same metrics
+        </span>
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto p-6 flex flex-col gap-6 [&::-webkit-scrollbar]:hidden">
+      <div className="flex flex-col gap-2">
+        <h2 className="text-xl font-medium text-white tracking-tight">Compare two areas</h2>
+        <p className="text-sm text-zinc-400 leading-relaxed">
+          You’re comparing two map views. Move each side, then read the scorecard below. Exit anytime from the bar above.
+        </p>
       </div>
 
       <div className="flex flex-col gap-3">{SearchInputA}{SearchInputB}</div>
@@ -122,10 +131,10 @@ export default function AreaComparison({
       <div className="flex justify-between items-center px-1">
         <div className="flex items-center gap-2">
           <div className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-          <span className="text-[10px] font-bold text-zinc-400 tracking-widest uppercase">Region A</span>
+          <span className="text-[10px] font-bold text-zinc-400 tracking-widest uppercase">This area</span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-[10px] font-bold text-zinc-400 tracking-widest uppercase">Region B</span>
+          <span className="text-[10px] font-bold text-zinc-400 tracking-widest uppercase">Other area</span>
           <div className="w-2.5 h-2.5 rounded-full bg-purple-500" />
         </div>
       </div>
@@ -174,6 +183,7 @@ export default function AreaComparison({
       )}
 
       <div className="pb-8" />
+      </div>
     </motion.div>
   );
 }

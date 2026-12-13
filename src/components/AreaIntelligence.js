@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Target, CheckCircle2, Sparkles, ArrowLeft, ChevronDown, Search, Loader2, User, Zap, Check, ChevronRight, MapPin } from 'lucide-react';
 import AreaComparison from './AreaComparison';
 import API_BASE from '../config';
+import { isPlaceBucket } from '../utils/placeIssueBuckets';
 
 // Google-tier smart number formatter — preserves granularity below 10K
 const formatMetric = (n) => {
@@ -11,20 +12,6 @@ const formatMetric = (n) => {
   if (n >= 10_000) return `${Math.round(n / 1_000)}K`;
   return n.toLocaleString();
 };
-
-const PLACE_CATEGORIES = new Set([
-  'Climate', 'Public Infra', 'Public Infrastructure', 'Infrastructure',
-  'Water', 'Education', 'Health', 'Health & Wellness',
-]);
-const PLACE_TYPES = new Set(['Trees', 'Toilets', 'Water', 'Health', 'Schools', 'School']);
-
-const isPlaceBucket = (category, type) => {
-  if (PLACE_CATEGORIES.has(category)) return true;
-  if (PLACE_TYPES.has(type)) return true;
-  return /school|phc|hospital|clinic|toilet|park|library|college|anganwadi/i.test(String(type || ''));
-};
-
-
 
 const FilterDropdown = ({ label, options, value, onChange }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -273,9 +260,7 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
 
   unresolvedAreaIssues.forEach(issue => {
     const type = issue.subcategory || issue.type || issue.category || 'Unknown';
-    const category = issue.category === 'Cluster Aggregate'
-        ? (isPlaceBucket('Climate', type) ? 'Climate' : 'Other')
-        : (issue.category || 'Other');
+    const category = issue.category || 'Other';
     const count = issue.count || 1;
 
     if (isPlaceBucket(category, type)) {

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import API_BASE from './config';
+import { isPlaceBucket, categoryFromFacets } from './utils/placeIssueBuckets';
 import {
   Search,
   ChevronRight,
@@ -306,16 +307,6 @@ const formatChipMetric = (n) => {
   return n.toLocaleString();
 };
 
-const PLACE_CATEGORIES_CHIP = new Set([
-  'Climate', 'Public Infra', 'Public Infrastructure', 'Infrastructure',
-  'Water', 'Education', 'Health', 'Health & Wellness',
-]);
-const isPlaceForChip = (category, type) => {
-  if (PLACE_CATEGORIES_CHIP.has(category)) return true;
-  if (['Trees', 'Toilets', 'Water', 'Health', 'Schools', 'School'].includes(type)) return true;
-  return /school|phc|hospital|clinic|toilet|park|library|college|anganwadi/i.test(String(type || ''));
-};
-
 // Same place/issue split as Area Intelligence — for the mobile map status chip.
 const summarizeViewportMetrics = (issues = [], resolvedIssueIds = []) => {
   let totalAssets = 0;
@@ -326,11 +317,9 @@ const summarizeViewportMetrics = (issues = [], resolvedIssueIds = []) => {
     if (String(issue.type || '').toLowerCase().includes('ninja')) return;
     if (String(issue.subcategory || '').toLowerCase().includes('ninja')) return;
     const type = issue.subcategory || issue.type || issue.category || 'Unknown';
-    const category = issue.category === 'Cluster Aggregate'
-      ? (isPlaceForChip('Climate', type) ? 'Climate' : 'Other')
-      : (issue.category || 'Other');
+    const category = issue.category || 'Other';
     const count = issue.count || 1;
-    if (isPlaceForChip(category, type)) totalAssets += count;
+    if (isPlaceBucket(category, type)) totalAssets += count;
     else totalChallenges += count;
   });
   return { totalAssets, totalChallenges };
@@ -1525,9 +1514,12 @@ export default function App() {
               const clusterCount = count - unclusteredCount;
               if (clusterCount > 0) {
                 const clusterId = `bounds_agg_${i}_${categoryType}`;
+                // Prefer real dataset category from facets so Places/Issues split works at city zoom.
+                const resolvedCategory =
+                  categoryFromFacets(data.facets, categoryType) || 'Other';
                 visibleIssuesMap.set(clusterId, {
                   id: clusterId,
-                  category: 'Cluster Aggregate',
+                  category: resolvedCategory,
                   subcategory: categoryType,
                   type: categoryType,
                   count: clusterCount

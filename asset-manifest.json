@@ -1,13 +1,13 @@
 {
   "files": {
     "main.css": "/samaajdata-dashboard/static/css/main.b2403365.css",
-    "main.js": "/samaajdata-dashboard/static/js/main.301ae7f8.js",
+    "main.js": "/samaajdata-dashboard/static/js/main.3d2e185b.js",
     "index.html": "/samaajdata-dashboard/index.html",
     "main.b2403365.css.map": "/samaajdata-dashboard/static/css/main.b2403365.css.map",
-    "main.301ae7f8.js.map": "/samaajdata-dashboard/static/js/main.301ae7f8.js.map"
+    "main.3d2e185b.js.map": "/samaajdata-dashboard/static/js/main.3d2e185b.js.map"
   },
   "entrypoints": [
     "static/css/main.b2403365.css",
-    "static/js/main.301ae7f8.js"
+    "static/js/main.3d2e185b.js"
   ]
 }

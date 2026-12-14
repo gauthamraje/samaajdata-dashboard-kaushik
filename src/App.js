@@ -69,6 +69,7 @@ import { VERIFICATION_FILTER, withVerificationParam, readVerificationParam, veri
 import ClaudeConnectPanel from './components/ClaudeConnectPanel';
 import NukkadWardOverlay from './components/NukkadWardOverlay';
 import WardPickCard from './components/WardPickCard';
+import CommunityNearbySheet from './components/CommunityNearbySheet';
 import FirstVisitIntro, { hasSeenIntro } from './components/FirstVisitIntro';
 import ActiveNinjasPanel from './components/ActiveNinjasPanel';
 
@@ -428,6 +429,7 @@ export default function App() {
   // Ward pick (empty-map tap) → Nukkad overlay
   const [pickedPoint, setPickedPoint] = useState(null); // { lat, lng, map: 'A'|'B' }
   const [nukkadOverlay, setNukkadOverlay] = useState(null); // { lat, lng, mode: 'centre'|'pin' }
+  const [communityNearbyOpen, setCommunityNearbyOpen] = useState(false);
   const mapPointerDownRef = useRef({ A: null, B: null });
   const [neighbourhoodLabel, setNeighbourhoodLabel] = useState('');
   const [neighbourhoodLoading, setNeighbourhoodLoading] = useState(false);
@@ -1861,6 +1863,10 @@ export default function App() {
     if (selectedIssue) setPickedPoint(null);
   }, [selectedIssue]);
 
+  useEffect(() => {
+    if (!selectedIssue) setCommunityNearbyOpen(false);
+  }, [selectedIssue]);
+
   const mobileViewportMetrics = summarizeViewportMetrics(activeAreaIssues, resolvedIssueIds, datasetFilters);
 
   return (
@@ -2245,6 +2251,13 @@ export default function App() {
                   }}
                   ISSUE_CONFIG={ISSUE_CONFIG}
                   onActionComplete={(id) => setResolvedIssueIds(prev => [...prev, id])}
+                  onWardLocalHelp={() => {
+                    const lat = Number(selectedIssue.lat);
+                    const lng = Number(selectedIssue.lng);
+                    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+                    setNukkadOverlay({ lat, lng, mode: 'pin' });
+                  }}
+                  onCommunityNearby={() => setCommunityNearbyOpen(true)}
                 />
               )}
 
@@ -2795,6 +2808,20 @@ export default function App() {
             mode={nukkadOverlay.mode}
             isMobile={isMobile}
             onClose={() => setNukkadOverlay(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {communityNearbyOpen && (
+          <CommunityNearbySheet
+            key="community-nearby"
+            isMobile={isMobile}
+            ninjas={activeNinjas}
+            total={activeNinjasTotal}
+            truncated={activeNinjasTruncated}
+            loading={activeNinjasLoading}
+            onClose={() => setCommunityNearbyOpen(false)}
           />
         )}
       </AnimatePresence>

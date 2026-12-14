@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import Confetti from 'react-confetti';
 import html2canvas from 'html2canvas';
 import { 
-  X, ChevronRight, ChevronDown, Mail, Share2, CheckCircle2,
+  X, ChevronRight, ChevronDown, Mail, Share2, CheckCircle2, ExternalLink, Users,
   AlertTriangle, ShieldAlert, PackageSearch, PenTool, Check, ArrowLeft, Sparkles, MapPin, Info
 } from 'lucide-react';
 
@@ -23,7 +23,7 @@ const formatNumber = (value) => {
 
 const MAX_DETAILS_COLLAPSED = 8;
 
-export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, onActionComplete }) {
+export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, onActionComplete, onWardLocalHelp, onCommunityNearby }) {
   const [actionLevel, setActionLevel] = useState(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [showAllFields, setShowAllFields] = useState(false);
@@ -127,8 +127,6 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
     }
   };
 
-  const [sharePlaceState, setSharePlaceState] = useState('idle'); // idle | done | error
-
   // Resolve icon & color from both old mock shape (type) and new API shape (category/subcategory)
   const issueKey = selectedIssue.category || selectedIssue.type;
   const IssueIcon = ISSUE_CONFIG[issueKey]?.icon || ISSUE_CONFIG[selectedIssue.subcategory]?.icon || MapPin;
@@ -160,30 +158,41 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
     ? [loc['Ward No. '] && `Ward ${(loc['Ward No. '] || '').trim()}`, loc['Sub Division']].filter(Boolean).join(', ')
     : null;
 
-  const handleSharePlace = async () => {
-    const title = selectedIssue.heading || selectedIssue.title || selectedIssue.subcategory || 'Place on SamaajData';
-    const where = locationLine || [
-      selectedIssue.lat != null ? Number(selectedIssue.lat).toFixed(5) : null,
-      selectedIssue.lng != null ? Number(selectedIssue.lng).toFixed(5) : null,
-    ].filter(Boolean).join(', ');
-    const text = where ? `${title} — ${where}` : title;
-    const url = typeof window !== 'undefined' ? window.location.href : '';
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: String(title), text, url: url || undefined });
-      } else if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(url ? `${text}\n${url}` : text);
-      } else {
-        throw new Error('Share unavailable');
-      }
-      setSharePlaceState('done');
-      setTimeout(() => setSharePlaceState('idle'), 2000);
-    } catch (err) {
-      if (err?.name === 'AbortError') return;
-      setSharePlaceState('error');
-      setTimeout(() => setSharePlaceState('idle'), 2000);
-    }
-  };
+  const canOpenWardHelp =
+    typeof onWardLocalHelp === 'function' &&
+    selectedIssue.lat != null &&
+    selectedIssue.lng != null &&
+    Number.isFinite(Number(selectedIssue.lat)) &&
+    Number.isFinite(Number(selectedIssue.lng));
+
+  const canOpenCommunity = typeof onCommunityNearby === 'function';
+
+  const wardHelpButton = canOpenWardHelp ? (
+    <>
+      <button
+        type="button"
+        onClick={onWardLocalHelp}
+        className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-white text-zinc-900 text-sm font-bold hover:bg-zinc-200 active:scale-[0.98] transition-all"
+      >
+        <ExternalLink className="w-4 h-4" />
+        Ward & local help
+      </button>
+      <p className="text-[11px] text-zinc-500 text-center leading-relaxed">
+        Opens Nukkad for this spot — ward context and local information.
+      </p>
+    </>
+  ) : null;
+
+  const communityNearbyButton = canOpenCommunity ? (
+    <button
+      type="button"
+      onClick={onCommunityNearby}
+      className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 rounded-2xl border border-zinc-700 text-zinc-100 text-sm font-semibold hover:bg-zinc-800/60 active:scale-[0.98] transition-all"
+    >
+      <Users className="w-4 h-4" />
+      Community nearby
+    </button>
+  ) : null;
 
   // Determine if we have a real image or need a category-branded placeholder
   const hasImage = !!selectedIssue.img;
@@ -474,28 +483,30 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
                     </div>
                   </div>
 
-                  <button
-                    onClick={() => completeAction(25)}
-                    className="mt-1 group relative w-full flex items-center justify-center p-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 transition-all text-center overflow-hidden"
-                  >
-                    <div className="relative z-10 flex items-center gap-2 text-sm font-bold text-zinc-900">
-                      <CheckCircle2 className="w-4 h-4" /> Endorse & Validate Action
-                    </div>
-                  </button>
+                  {wardHelpButton}
+                  {communityNearbyButton}
+                  <div className="flex flex-col gap-1.5">
+                    <button
+                      type="button"
+                      disabled
+                      aria-disabled="true"
+                      className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-zinc-900/60 border border-zinc-800 text-zinc-500 text-sm font-semibold cursor-not-allowed"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      Endorse & validate
+                      <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-600 ml-1">
+                        Coming soon
+                      </span>
+                    </button>
+                    <p className="text-[11px] text-zinc-600 text-center leading-relaxed">
+                      Community endorsement isn’t live yet — placeholder for a future release.
+                    </p>
+                  </div>
                 </div>
               ) : (
                 <div className="flex flex-col gap-3">
-                  <button
-                    type="button"
-                    onClick={handleSharePlace}
-                    className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-white text-zinc-900 text-sm font-bold hover:bg-zinc-200 active:scale-[0.98] transition-all"
-                  >
-                    <Share2 className="w-4 h-4" />
-                    {sharePlaceState === 'done' ? 'Copied / shared' : sharePlaceState === 'error' ? 'Couldn’t share' : 'Share this place'}
-                  </button>
-                  <p className="text-[11px] text-zinc-500 text-center leading-relaxed">
-                    Send a link to this pin — useful for neighbours or local groups.
-                  </p>
+                  {wardHelpButton}
+                  {communityNearbyButton}
                 </div>
               )}
             </motion.div>

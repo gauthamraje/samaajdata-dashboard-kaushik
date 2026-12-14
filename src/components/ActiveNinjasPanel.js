@@ -167,7 +167,7 @@ export default function ActiveNinjasPanel({
               <Users className="w-5 h-5 text-zinc-500" />
             </div>
             <p className="text-sm text-zinc-300 leading-relaxed">
-              No field volunteers in this map view yet. Pan or zoom to another area, or check back when People data is loaded.
+              No active volunteers in this map view right now. Pan or zoom to another area, or check back later.
             </p>
           </div>
         )}

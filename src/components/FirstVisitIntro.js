@@ -38,7 +38,7 @@ export default function FirstVisitIntro({ onSearchArea, onBrowseMap, onDismiss }
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.2 }}
-      className="fixed inset-0 z-[3000] flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-6"
+      className="fixed inset-0 z-[3000] flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 pb-[calc(4rem+env(safe-area-inset-bottom,0px))] sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="first-visit-title"
@@ -48,7 +48,7 @@ export default function FirstVisitIntro({ onSearchArea, onBrowseMap, onDismiss }
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: 24, opacity: 0 }}
         transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-        className="w-full sm:max-w-md bg-[#121212] border border-zinc-800 sm:rounded-2xl rounded-t-2xl shadow-2xl p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] relative"
+        className="w-full sm:max-w-md bg-[#121212] border border-zinc-800 sm:rounded-2xl rounded-t-2xl shadow-2xl p-6 relative"
       >
         <button
           type="button"

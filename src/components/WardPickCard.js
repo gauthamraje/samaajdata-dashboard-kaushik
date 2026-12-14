@@ -10,10 +10,11 @@ export default function WardPickCard({ onSeeWard, onClose, isMobile }) {
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 12 }}
       transition={{ duration: 0.18 }}
-      className={`absolute z-[650] ${
+      className={`${
         isMobile
-          ? 'left-3 right-3 bottom-[4.5rem]'
-          : 'left-1/2 -translate-x-1/2 bottom-6 w-[min(100%-1.5rem,24rem)]'
+          ? // Fixed above bottom nav (same clearance as places strip) so iPhone safe-area can’t bury the CTA
+            'fixed left-3 right-3 z-[2050] bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]'
+          : 'absolute left-1/2 -translate-x-1/2 bottom-6 z-[650] w-[min(100%-1.5rem,24rem)]'
       }`}
       role="region"
       aria-label="Ward at this pin"

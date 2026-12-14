@@ -2064,7 +2064,7 @@ export default function App() {
         <section
           className={
             isMobile
-              ? `fixed inset-x-0 bottom-16 z-[2000] h-[min(72vh,640px)] bg-[#121212] border-t border-zinc-800 rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.55)] flex flex-col overflow-hidden transition-transform duration-300 ease-out ${mobilePanelOpen ? 'translate-y-0' : 'translate-y-[calc(100%+5rem)] pointer-events-none'
+              ? `fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] z-[2000] h-[min(72vh,640px)] bg-[#121212] border-t border-zinc-800 rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.55)] flex flex-col overflow-hidden transition-transform duration-300 ease-out ${mobilePanelOpen ? 'translate-y-0' : 'translate-y-[calc(100%+5rem)] pointer-events-none'
               }`
               : 'w-[clamp(420px,30vw,480px)] border-r border-zinc-800 bg-[#121212] flex flex-col z-[1000] shrink-0 overflow-hidden relative'
           }
@@ -2509,7 +2509,7 @@ export default function App() {
                     transition={{ duration: 0.18 }}
                     className={
                       isMobile
-                        ? 'fixed inset-x-0 bottom-16 z-[700] max-h-[min(68dvh,560px)] bg-[#121212] border border-zinc-800 border-b-0 rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.55)] overflow-hidden flex flex-col'
+                        ? 'fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] z-[700] max-h-[min(68dvh,560px)] bg-[#121212] border border-zinc-800 border-b-0 rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.55)] overflow-hidden flex flex-col'
                         : 'absolute top-full mt-2 left-0 w-[min(340px,calc(100vw-1.5rem))] max-h-[min(70vh,640px)] bg-[#121212] border border-zinc-800 rounded-xl shadow-2xl overflow-hidden z-[700] flex flex-col'
                     }
                   >
@@ -2715,7 +2715,7 @@ export default function App() {
 
       {/* --- MOBILE BOTTOM NAV --- */}
       {isMobile && (
-        <nav className="fixed bottom-0 inset-x-0 z-[2100] h-16 bg-[#0A0A0A]/95 backdrop-blur-md border-t border-zinc-800 flex items-stretch justify-around px-1 pb-[env(safe-area-inset-bottom)]">
+        <nav className="fixed bottom-0 inset-x-0 z-[2100] h-[calc(4rem+env(safe-area-inset-bottom,0px))] bg-[#0A0A0A]/95 backdrop-blur-md border-t border-zinc-800 flex items-stretch justify-around px-1 pb-[env(safe-area-inset-bottom,0px)]">
           {[
             { id: 'area', label: 'Explore', Icon: MapIcon },
             { id: 'assistant', label: 'Ask', Icon: Sparkles },
@@ -2769,7 +2769,7 @@ export default function App() {
             initial={{ opacity: 0, y: 50, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, scale: 0.9, y: 20 }}
-            className={`fixed left-1/2 -translate-x-1/2 bg-zinc-900 border border-zinc-700 text-white px-6 py-3 rounded-full shadow-2xl z-[4000] flex items-center gap-3 ${isMobile ? 'bottom-20' : 'bottom-10'}`}
+            className={`fixed left-1/2 -translate-x-1/2 bg-zinc-900 border border-zinc-700 text-white px-6 py-3 rounded-full shadow-2xl z-[4000] flex items-center gap-3 ${isMobile ? 'bottom-[calc(5rem+env(safe-area-inset-bottom,0px))]' : 'bottom-10'}`}
           >
             <span className="text-sm font-medium">{toastMessage}</span>
             <button

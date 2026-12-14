@@ -24,7 +24,7 @@ export default function CommunityNearbySheet({
 
   return (
     <motion.div
-      className={`fixed inset-0 z-[2600] flex ${isMobile ? 'items-end' : 'items-center justify-center p-6'} bg-black/70`}
+      className={`fixed inset-0 z-[2600] flex ${isMobile ? 'items-end pb-[calc(4rem+env(safe-area-inset-bottom,0px))]' : 'items-center justify-center p-6'} bg-black/70`}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}

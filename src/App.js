@@ -42,7 +42,18 @@ import {
   Layers,
   Minus,
   Plus,
-  Columns2
+  Columns2,
+  School,
+  Footprints,
+  Hospital,
+  DoorOpen,
+  ClipboardCheck,
+  ClipboardList,
+  CloudRain,
+  Lamp,
+  TestTube2,
+  Megaphone,
+  HeartPulse
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import maplibregl from 'maplibre-gl';
@@ -129,12 +140,47 @@ const ISSUE_CONFIG = {
   'Noise Pollution': { icon: VolumeX, color: '#a855f7' },
   'Illegal Parking': { icon: Car, color: '#52525b' },
   'Encroachment': { icon: MapIcon, color: '#be123c' },
-  // DB / Facility Categories
-  'Public Infra': { icon: MapPin, color: '#64748b' },
+
+  // --- Prod + dev taxonomy (API keys unchanged; `label` is display-only) ---
+  'Agriculture & Rural Development': { icon: Droplet, color: '#ca8a04' },
+  'Irrigation & Water': { icon: Droplet, color: '#ca8a04' },
+
   'Climate': { icon: Cloud, color: '#10b981' },
   'Trees': { icon: TreePine, color: '#10b981' },
-  'Toilets': { icon: Sparkles, color: '#3b82f6' },
-  'Health': { icon: ShieldAlert, color: '#ef4444' },
+  'Rainfall': { icon: CloudRain, color: '#38bdf8' },
+
+  'Education': { icon: School, color: '#2563eb' },
+  'Schools': { icon: School, color: '#2563eb' },
+
+  'Health': { icon: Hospital, color: '#ef4444' },
+  'Facility': { icon: Hospital, color: '#ef4444' },
+
+  'Public Grievances': { icon: Megaphone, color: '#a855f7' },
+  'Livelihood and Schemes': { icon: Megaphone, color: '#a855f7' },
+
+  'Public Infra': { icon: ClipboardList, color: '#64748b' },
+  'Public Infrastructure': { icon: ClipboardList, color: '#64748b' },
+  // Dev street-audit datasets share Multi's look; prod Multi is the main street-audit layer
+  'Multi': { icon: ClipboardCheck, color: '#f59e0b', label: 'Street audits' },
+  'Infrastructure': { icon: ClipboardCheck, color: '#f59e0b', label: 'Street audits' },
+  'Household Audit': { icon: Home, color: '#d97706', label: 'Household waste surveys' },
+  'Drain Audit': { icon: Waves, color: '#0ea5e9', label: 'Drain audits' },
+  'Waste Audit': { icon: Trash2, color: '#ea580c', label: 'Garbage spot audits' },
+  'Roads': { icon: Footprints, color: '#14b8a6', label: 'Walkability' },
+  'StreetLights': { icon: Lamp, color: '#eab308', label: 'Streetlight audits' },
+  'Walkability': { icon: Footprints, color: '#14b8a6', label: 'Walkability' },
+
+  'Sanitation': { icon: DoorOpen, color: '#06b6d4' },
+  'Toilets': { icon: DoorOpen, color: '#06b6d4', label: 'Toilet audits' },
+  'Public Toilets': { icon: DoorOpen, color: '#06b6d4', label: 'Public toilets' },
+
+  'Waste': { icon: Trash2, color: '#d97706' },
+  'Waste Segregation': { icon: Trash2, color: '#d97706' },
+
+  'Water Quality': { icon: TestTube2, color: '#3b82f6' },
+  'Water Availability': { icon: Droplet, color: '#2563eb' },
+  'Water Efficient Zone': { icon: Droplet, color: '#0ea5e9' },
+
   'Action': { icon: CheckCircle2, color: '#10b981' },
   'Actions': { icon: CheckCircle2, color: '#10b981' },
   'People': { icon: Users, color: '#8b5cf6' },
@@ -145,7 +191,7 @@ const ISSUE_CONFIG = {
   'Community & Civic Engagement': { icon: Users, color: '#8b5cf6' },
   'Environment & Disaster Management': { icon: AlertTriangle, color: '#ef4444' },
   'Environment & Green Spaces': { icon: TreePine, color: '#10b981' },
-  'Health & Wellness': { icon: ShieldAlert, color: '#ec4899' },
+  'Health & Wellness': { icon: HeartPulse, color: '#ec4899' },
   // Action Subcategory Icons — keyed by Action Type (civic_class-aware map markers)
   'Hands-on Action': { icon: Wrench, color: '#10b981' }, // ASSET — emerald
   'Solutions & Prototypes': { icon: Lightbulb, color: '#06b6d4' }, // ASSET — cyan
@@ -156,6 +202,10 @@ const ISSUE_CONFIG = {
   'Field Work': { icon: Wrench, color: '#10b981' }, // Action assets aggregate
   'Field Audits': { icon: ScanSearch, color: '#f59e0b' }, // Action challenges aggregate
 };
+
+/** Citizen-facing label from ISSUE_CONFIG; API/filter keys stay unchanged. */
+const labelForName = (name, issueConfig = ISSUE_CONFIG) =>
+  issueConfig[name]?.label || name;
 
 const CITIES = [
   { name: 'Bangalore', lat: 12.9716, lon: 77.5946 },
@@ -734,6 +784,7 @@ export default function App() {
           layout: {
             'icon-image': [
               'coalesce',
+              ['concat', 'icon-', ['get', 'subcategory']],
               ['concat', 'icon-', ['get', 'category']],
               'icon-default'
             ],
@@ -792,10 +843,10 @@ export default function App() {
                 ['concat', 'icon-', ['get', 'subcategory']],
                 'icon-Action'
               ],
-              // Facility type: use category icon
+              // Facility type: subcategory icon first (e.g. Multi / Schools), then category
               ['coalesce',
-                ['concat', 'icon-', ['get', 'category']],
                 ['concat', 'icon-', ['get', 'subcategory']],
+                ['concat', 'icon-', ['get', 'category']],
                 'icon-default'
               ]
             ],
@@ -1143,6 +1194,7 @@ export default function App() {
           layout: {
             'icon-image': [
               'coalesce',
+              ['concat', 'icon-', ['get', 'subcategory']],
               ['concat', 'icon-', ['get', 'category']],
               'icon-default'
             ],
@@ -1201,10 +1253,10 @@ export default function App() {
                 ['concat', 'icon-', ['get', 'subcategory']],
                 'icon-Action'
               ],
-              // Facility type
+              // Facility type: subcategory icon first, then category
               ['coalesce',
-                ['concat', 'icon-', ['get', 'category']],
                 ['concat', 'icon-', ['get', 'subcategory']],
+                ['concat', 'icon-', ['get', 'category']],
                 'icon-default'
               ]
             ],
@@ -1961,7 +2013,7 @@ export default function App() {
             isMobile
               ? `fixed inset-x-0 bottom-16 z-[2000] h-[min(72vh,640px)] bg-[#121212] border-t border-zinc-800 rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.55)] flex flex-col overflow-hidden transition-transform duration-300 ease-out ${mobilePanelOpen ? 'translate-y-0' : 'translate-y-[calc(100%+5rem)] pointer-events-none'
               }`
-              : 'w-[380px] border-r border-zinc-800 bg-[#121212] flex flex-col z-[1000] shrink-0 overflow-hidden relative'
+              : 'w-[clamp(420px,30vw,480px)] border-r border-zinc-800 bg-[#121212] flex flex-col z-[1000] shrink-0 overflow-hidden relative'
           }
           aria-hidden={isMobile && !mobilePanelOpen}
         >
@@ -2321,26 +2373,28 @@ export default function App() {
               </div>
             )}
 
-          {/* Zoom controls — act on the viewport under the cursor in compare mode */}
-          <div className={`absolute right-3 md:right-6 z-[600] flex flex-col rounded-2xl overflow-hidden border border-zinc-700 bg-black/80 backdrop-blur-md shadow-2xl ${isMobile ? 'bottom-4' : 'bottom-28'}`}>
-            <button
-              onClick={() => (isComparing && activeViewport === 'B' ? mapInstance2.current : mapInstance.current)?.zoomIn()}
-              title="Zoom in"
-              aria-label="Zoom in"
-              className="w-10 h-10 flex items-center justify-center text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-            <div className="h-px bg-zinc-700" />
-            <button
-              onClick={() => (isComparing && activeViewport === 'B' ? mapInstance2.current : mapInstance.current)?.zoomOut()}
-              title="Zoom out"
-              aria-label="Zoom out"
-              className="w-10 h-10 flex items-center justify-center text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
-            >
-              <Minus className="w-4 h-4" />
-            </button>
-          </div>
+          {/* Zoom controls — hide on mobile while Map layers is open (keyboard/sheet conflict) */}
+          {!(isMobile && datasetDropdownOpen) && (
+            <div className={`absolute right-3 md:right-6 z-[600] flex flex-col rounded-2xl overflow-hidden border border-zinc-700 bg-black/80 backdrop-blur-md shadow-2xl ${isMobile ? 'bottom-4' : 'bottom-28'}`}>
+              <button
+                onClick={() => (isComparing && activeViewport === 'B' ? mapInstance2.current : mapInstance.current)?.zoomIn()}
+                title="Zoom in"
+                aria-label="Zoom in"
+                className="w-10 h-10 flex items-center justify-center text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+              <div className="h-px bg-zinc-700" />
+              <button
+                onClick={() => (isComparing && activeViewport === 'B' ? mapInstance2.current : mapInstance.current)?.zoomOut()}
+                title="Zoom out"
+                aria-label="Zoom out"
+                className="w-10 h-10 flex items-center justify-center text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+              >
+                <Minus className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
           {/* Map Filters Overlay — z-[600] ensures dropdown outranks OmniSearch */}
           <div className={`absolute z-[600] flex flex-wrap items-center gap-2 ${isMobile ? 'top-3 left-3 right-3 max-w-none' : 'top-6 left-6 max-w-[calc(100%-3rem)]'} ${isMobile && isComparing ? 'mt-10' : ''}`}>
@@ -2367,27 +2421,54 @@ export default function App() {
               </button>
 
               <AnimatePresence>
+                {datasetDropdownOpen && isMobile && (
+                  <motion.button
+                    key="layers-backdrop"
+                    type="button"
+                    aria-label="Close map layers"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.15 }}
+                    className="fixed inset-0 z-[690] bg-black/55"
+                    onClick={() => setDatasetDropdownOpen(false)}
+                  />
+                )}
                 {datasetDropdownOpen && (
                   <motion.div
-                    initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                    transition={{ duration: 0.15 }}
-                    className="absolute top-full mt-2 left-0 w-[min(340px,calc(100vw-1.5rem))] max-h-[min(70vh,640px)] bg-[#121212] border border-zinc-800 rounded-xl shadow-2xl overflow-hidden z-[700] flex flex-col"
+                    key="layers-panel"
+                    role="dialog"
+                    aria-label="Map layers"
+                    initial={isMobile ? { opacity: 0, y: 40 } : { opacity: 0, y: 10, scale: 0.95 }}
+                    animate={isMobile ? { opacity: 1, y: 0 } : { opacity: 1, y: 0, scale: 1 }}
+                    exit={isMobile ? { opacity: 0, y: 40 } : { opacity: 0, y: 10, scale: 0.95 }}
+                    transition={{ duration: 0.18 }}
+                    className={
+                      isMobile
+                        ? 'fixed inset-x-0 bottom-16 z-[700] max-h-[min(68dvh,560px)] bg-[#121212] border border-zinc-800 border-b-0 rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.55)] overflow-hidden flex flex-col'
+                        : 'absolute top-full mt-2 left-0 w-[min(340px,calc(100vw-1.5rem))] max-h-[min(70vh,640px)] bg-[#121212] border border-zinc-800 rounded-xl shadow-2xl overflow-hidden z-[700] flex flex-col'
+                    }
                   >
+                    {isMobile && (
+                      <div className="relative flex items-center justify-center px-3 pt-3 pb-1 shrink-0">
+                        <div className="w-10 h-1 rounded-full bg-zinc-700" />
+                      </div>
+                    )}
                     <div className="px-3 pt-3 pb-2">
                       <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-700">
                         <Search className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
                         <input
-                          autoFocus
-                          type="text"
+                          autoFocus={!isMobile}
+                          type="search"
+                          inputMode="search"
+                          enterKeyHint="search"
                           value={datasetSearch}
                           onChange={e => setDatasetSearch(e.target.value)}
                           placeholder="Search categories..."
                           className="w-full bg-transparent text-sm text-zinc-200 placeholder-zinc-500 outline-none"
                         />
                         {datasetSearch && (
-                          <button onClick={() => setDatasetSearch('')}>
+                          <button type="button" onClick={() => setDatasetSearch('')}>
                             <X className="w-3 h-3 text-zinc-500 hover:text-zinc-300" />
                           </button>
                         )}
@@ -2402,12 +2483,13 @@ export default function App() {
                       <span className="text-[9px] font-bold text-zinc-600 uppercase tracking-widest">{hasViewportCounts ? 'In view' : 'Points'}</span>
                     </div>
 
-                    <div className="overflow-y-auto pb-1 [&::-webkit-scrollbar]:hidden">
+                    <div className="flex-1 min-h-0 overflow-y-auto pb-1 overscroll-contain [&::-webkit-scrollbar]:hidden">
                       {filterTree.categories
                         .filter(cat => {
                           const q = datasetSearch.trim().toLowerCase();
                           return !q || cat.name.toLowerCase().includes(q) ||
-                            cat.subcategories.some(s => s.name.toLowerCase().includes(q));
+                            cat.subcategories.some(s => s.name.toLowerCase().includes(q)) ||
+                            cat.subcategories.some(s => labelForName(s.name).toLowerCase().includes(q));
                         })
                         .map(cat => {
                           const q = datasetSearch.trim().toLowerCase();
@@ -2415,15 +2497,16 @@ export default function App() {
                           const isExpanded = expandedCategories.includes(cat.name) || !!q;
                           const color = colorForName(cat.name, ISSUE_CONFIG);
                           const CatIcon = ISSUE_CONFIG[cat.name]?.icon || MapPin;
+                          const catLabel = labelForName(cat.name);
                           const catInView = cat.subcategories.reduce((sum, s) => sum + viewportCountFor(cat.name, s.name), 0);
                           const catCount = hasViewportCounts ? catInView : cat.count;
-                          const subs = cat.subcategories.filter(s => !q || cat.name.toLowerCase().includes(q) || s.name.toLowerCase().includes(q));
+                          const subs = cat.subcategories.filter(s => !q || cat.name.toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || labelForName(s.name).toLowerCase().includes(q));
                           return (
                             <div key={cat.name}>
                               <div className={`flex items-center gap-2 px-3 py-2 transition-colors ${selection !== 'none' ? 'bg-zinc-800/70' : 'hover:bg-zinc-800/50'}`}>
                                 <button
                                   onClick={() => toggleDatasetCategory(cat)}
-                                  title={selection === 'none' ? `Show all of ${cat.name}` : `Remove ${cat.name}`}
+                                  title={selection === 'none' ? `Show all of ${catLabel}` : `Remove ${catLabel}`}
                                   className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${selection === 'none' ? 'border-zinc-600' : 'bg-emerald-500 border-emerald-500'
                                     }`}
                                 >
@@ -2435,7 +2518,7 @@ export default function App() {
                                   className="flex-1 flex items-center gap-2 min-w-0 text-left"
                                 >
                                   <span style={{ color }}><CatIcon className="w-3.5 h-3.5 shrink-0" /></span>
-                                  <span className={`truncate text-xs font-semibold ${catCount === 0 ? 'text-zinc-500' : 'text-zinc-200'}`}>{cat.name}</span>
+                                  <span className={`truncate text-xs font-semibold ${catCount === 0 ? 'text-zinc-500' : 'text-zinc-200'}`}>{catLabel}</span>
                                   <span className="ml-auto text-[10px] font-mono text-zinc-500" title={`${catInView} in view · ${cat.count} total`}>
                                     {catCount.toLocaleString()}
                                   </span>
@@ -2446,6 +2529,9 @@ export default function App() {
                                 const isSelected = isSubcategorySelected(cat.name, sub.name);
                                 const subInView = viewportCountFor(cat.name, sub.name);
                                 const subCount = hasViewportCounts ? subInView : sub.count;
+                                const subLabel = labelForName(sub.name);
+                                const subColor = colorForName(sub.name, ISSUE_CONFIG);
+                                const SubIcon = ISSUE_CONFIG[sub.name]?.icon || null;
                                 return (
                                   <button
                                     key={sub.name}
@@ -2455,7 +2541,8 @@ export default function App() {
                                     <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${isSelected ? 'bg-emerald-500 border-emerald-500' : 'border-zinc-600'}`}>
                                       {isSelected && <Check className="w-2.5 h-2.5 text-zinc-900" />}
                                     </span>
-                                    <span className={`truncate text-xs ${subCount === 0 ? 'text-zinc-500' : 'text-zinc-300'}`}>{sub.name}</span>
+                                    {SubIcon && <span style={{ color: subColor }}><SubIcon className="w-3.5 h-3.5 shrink-0" /></span>}
+                                    <span className={`truncate text-xs ${subCount === 0 ? 'text-zinc-500' : 'text-zinc-300'}`}>{subLabel}</span>
                                     <span className="ml-auto text-[10px] font-mono text-zinc-500" title={`${subInView} in view · ${sub.count} total`}>
                                       {subCount.toLocaleString()}
                                     </span>

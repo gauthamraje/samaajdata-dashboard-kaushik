@@ -143,7 +143,11 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
   const loc = selectedIssue.location || null;           // { Ward Name, Zone, Sub Division, Location }
   const meta = selectedIssue.metadata || null;          // { Electricity, Water, Gender Access, ... }
   const partner = selectedIssue.partner || null;        // 'BBMP', 'SamaajData', etc.
-  const displayLabel = selectedIssue.subcategory || issueKey;
+  const displayLabel =
+    ISSUE_CONFIG[selectedIssue.subcategory]?.label ||
+    selectedIssue.subcategory ||
+    ISSUE_CONFIG[issueKey]?.label ||
+    issueKey;
 
   // Build human-readable location strings
   const locationLine = loc

@@ -21,7 +21,6 @@ import {
   Users,
   MapPin,
   Banknote,
-  Info,
   ChevronDown,
   Check,
   Cloud,
@@ -36,7 +35,6 @@ import {
   Map as MapIcon,
   TrendingUp,
   CheckCircle2,
-  Sparkles,
   Share2,
   Camera,
   MessageSquare,
@@ -73,7 +71,6 @@ import AreaIntelligence from './components/AreaIntelligence';
 import ActionEngine from './components/ActionEngine';
 
 import { VERIFICATION_FILTER, withVerificationParam, readVerificationParam, verificationSuffix } from './config/verificationFilter';
-import ClaudeConnectPanel from './components/ClaudeConnectPanel';
 import NukkadWardOverlay from './components/NukkadWardOverlay';
 import CommunityNearbySheet from './components/CommunityNearbySheet';
 import FirstVisitIntro, { hasSeenIntro } from './components/FirstVisitIntro';
@@ -476,7 +473,10 @@ export default function App() {
   const [neighbourhoodLabel, setNeighbourhoodLabel] = useState('');
   const [neighbourhoodLoading, setNeighbourhoodLoading] = useState(false);
   const neighbourhoodGeoRef = useRef(null);
-  const [viewportStripHidden, setViewportStripHidden] = useState(false);
+  /** Mobile: hide places strip by default so the map stays readable (Show places restores). */
+  const [viewportStripHidden, setViewportStripHidden] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
+  );
   // Quieter first paint: places strip + zoom appear after pan/zoom or a short delay
   const [mapToolsRevealed, setMapToolsRevealed] = useState(false);
   const mapToolsRevealArmedRef = useRef(false);
@@ -534,6 +534,23 @@ export default function App() {
   const openMobileTab = (tab) => {
     setActiveTab(tab);
     if (isMobile) setMobilePanelOpen(true);
+  };
+
+  const clearCompareQueryParam = () => {
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('compare')) {
+        url.searchParams.delete('compare');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      }
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const exitCompare = () => {
+    setIsComparing(false);
+    clearCompareQueryParam();
   };
 
   // Ensure landing CSS cannot leak onto the map shell (height:auto on #root kills MapLibre tiles).
@@ -891,6 +908,30 @@ export default function App() {
     }
   };
 
+  const assignCompareWardAtLngLat = async (lng, lat, { fly = true } = {}) => {
+    const map = mapInstance.current;
+    if (map && fly) {
+      map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 12), duration: 1000 });
+    }
+    if (boundaryMode === 'off') setBoundaryMode('wards');
+    if (map) {
+      await syncBoundaries(map, {
+        mode: boundaryMode === 'off' ? 'wards' : boundaryMode,
+        preferredCityId: cityIdForLabel(selectedCity?.name),
+      });
+    }
+    const feature = await findWardFeatureAt(lng, lat, {
+      map,
+      preferredCityId: cityIdForLabel(selectedCity?.name),
+    });
+    if (!feature) {
+      setLocateCompareError('No ward here — try a covered city, or pick on the map.');
+      return false;
+    }
+    await assignCompareWardFromFeature(feature);
+    return true;
+  };
+
   const locateCompareWard = () => {
     setLocateCompareError('');
     if (!navigator.geolocation) {
@@ -900,27 +941,8 @@ export default function App() {
     setLocateCompareBusy(true);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        const map = mapInstance.current;
         try {
-          if (map) {
-            map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 12), duration: 1000 });
-            if (boundaryMode === 'off') setBoundaryMode('wards');
-            await syncBoundaries(map, {
-              mode: boundaryMode === 'off' ? 'wards' : boundaryMode,
-              preferredCityId: cityIdForLabel(selectedCity?.name),
-            });
-          }
-          const feature = await findWardFeatureAt(lng, lat, {
-            map,
-            preferredCityId: cityIdForLabel(selectedCity?.name),
-          });
-          if (!feature) {
-            setLocateCompareError('No ward here — zoom into a covered city or tap a ward on the map.');
-            return;
-          }
-          await assignCompareWardFromFeature(feature);
+          await assignCompareWardAtLngLat(pos.coords.longitude, pos.coords.latitude);
         } catch (err) {
           console.error('Locate compare ward failed', err);
           setLocateCompareError('Could not resolve a ward for your location.');
@@ -930,10 +952,36 @@ export default function App() {
       },
       () => {
         setLocateCompareBusy(false);
-        setLocateCompareError('Could not get your location. Allow access or tap a ward instead.');
+        setLocateCompareError('Could not get your location. Search a place or pick on the map.');
       },
       { enableHighAccuracy: false, timeout: 12000 }
     );
+  };
+
+  /** Table-first Compare: search a place → resolve ward under that point. */
+  const searchCompareWardPlace = async (query) => {
+    const q = String(query || '').trim();
+    if (q.length < 2) return;
+    setLocateCompareError('');
+    setLocateCompareBusy(true);
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=1`,
+        { headers: { Accept: 'application/json' } }
+      );
+      const data = await res.json();
+      const hit = Array.isArray(data) && data[0];
+      if (!hit) {
+        setLocateCompareError('Could not find that place. Try a colony, area or city name.');
+        return;
+      }
+      await assignCompareWardAtLngLat(parseFloat(hit.lon), parseFloat(hit.lat));
+    } catch (err) {
+      console.error('Search compare ward failed', err);
+      setLocateCompareError('Search failed. Check your connection and try again.');
+    } finally {
+      setLocateCompareBusy(false);
+    }
   };
 
   const dismissBoundaryTapHint = () => {
@@ -2138,7 +2186,7 @@ export default function App() {
             console.error('[SamaajData] Failed to fetch point details:', err);
             setToastMessage('Could not load point data. Try again.');
             setTimeout(() => setToastMessage(null), 3000);
-            setActiveTab('home');
+            setActiveTab('area');
           } finally {
             setIsLoadingIssue(false);
           }
@@ -2303,7 +2351,7 @@ export default function App() {
             setSelectedIssue(data);
           } catch (err) {
             console.error('[SamaajData] Failed to fetch spiderfy point:', err);
-            setActiveTab('home');
+            setActiveTab('area');
           } finally {
             setIsLoadingIssue(false);
           }
@@ -2707,18 +2755,7 @@ export default function App() {
               <button
                 type="button"
                 className="sd-nav-link"
-                onClick={() => {
-                  setIsComparing(false);
-                  try {
-                    const url = new URL(window.location.href);
-                    if (url.searchParams.has('compare')) {
-                      url.searchParams.delete('compare');
-                      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
-                    }
-                  } catch {
-                    /* ignore */
-                  }
-                }}
+                onClick={exitCompare}
               >
                 Explore map
               </button>
@@ -2897,55 +2934,6 @@ export default function App() {
       </nav>
 
       <main className="flex-1 flex overflow-hidden relative">
-        {/* --- THIN SIDEBAR (GLOBAL NAVIGATION) — desktop only --- */}
-        <aside className="relative w-[64px] border-r border-[#DCD9D2] bg-[#F6F5F2] hidden md:flex flex-col items-center py-6 gap-8 z-[2000] shrink-0">
-          <div className="flex flex-col gap-6 items-center">
-            <button
-              onClick={() => setActiveTab('area')}
-              className={`p-2 rounded-lg transition-colors relative group ${activeTab === 'area' ? 'bg-[#16181D] text-white' : 'text-[#4B5059] hover:text-[#33363C]'}`}
-            >
-              <MapIcon className="w-5 h-5" />
-              <span className="absolute left-full ml-4 px-2 py-1 bg-[#16181D] text-white text-xs font-bold rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-[3000]">
-                Explore Map
-              </span>
-            </button>
-            <button
-              onClick={() => setActiveTab('assistant')}
-              className={`p-2 rounded-lg transition-colors relative group ${activeTab === 'assistant' ? 'bg-[#16181D] text-white' : 'text-[#4B5059] hover:text-[#33363C]'}`}
-            >
-              <Sparkles className="w-5 h-5" />
-              <span className="absolute left-full ml-4 px-2 py-1 bg-[#16181D] text-white text-xs font-bold rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-[3000]">
-                Ask about data
-              </span>
-            </button>
-            <div className="w-8 h-px bg-[#DCD9D2] my-2" />
-            <button
-              onClick={() => setActiveTab('home')}
-              className={`p-2 rounded-lg transition-colors relative group ${activeTab === 'home' ? 'bg-[#16181D] text-white' : 'text-[#4B5059] hover:text-[#33363C]'}`}
-            >
-              <Info className="w-5 h-5" />
-              <span className="absolute left-full ml-4 px-2 py-1 bg-[#16181D] text-white text-xs font-bold rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-[3000]">
-                About SamaajData
-              </span>
-            </button>
-            <button
-              onClick={() => {
-                if (isComparing) {
-                  setActiveTab('area');
-                  return;
-                }
-                startCompare('wards');
-              }}
-              className={`p-2 rounded-lg transition-colors relative group ${isComparing ? 'bg-[#16181D] text-white' : 'text-[#4B5059] hover:text-[#33363C]'}`}
-            >
-              <Columns2 className="w-5 h-5" />
-              <span className="absolute left-full ml-4 px-2 py-1 bg-[#16181D] text-white text-xs font-bold rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-[3000]">
-                {isComparing ? 'Compare scorecard' : 'Compare wards'}
-              </span>
-            </button>
-          </div>
-        </aside>
-
         {/* --- LEFT COLUMN PANEL (desktop) / BOTTOM SHEET (mobile) --- */}
         <section
           className={
@@ -2971,27 +2959,6 @@ export default function App() {
           )}
           <div className="flex-1 relative min-h-0 overflow-hidden">
             <AnimatePresence mode="wait">
-              {activeTab === 'home' && (
-                <motion.div
-                  key="tab-home"
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -20 }}
-                  transition={{ duration: 0.2 }}
-                  className="p-8 flex flex-col gap-6 h-full overflow-y-auto absolute inset-0"
-                >
-                  <div className="w-10 h-10 rounded-full bg-[#16181D] flex items-center justify-center shrink-0">
-                    <Info className="w-5 h-5 text-white" />
-                  </div>
-                  <div>
-                    <h2 className="text-lg font-medium text-[#16181D] mb-2">Welcome to SamaajData</h2>
-                    <p className="text-sm text-[#4B5059] leading-relaxed font-normal">
-                      Samaaj Data exists in service of citizens who choose to act. When a person decides to fix the potholes on their street, map a garbage dump, or understand flooding in their neighbourhood, they need more than intent, they need data, community, and solutions. Samaaj Data equips them with these essentials so that civic and climate action can begin anywhere, by anyone.
-                    </p>
-                  </div>
-                </motion.div>
-              )}
-
               {activeTab === 'area' && (
                 <AreaIntelligence
                   activeAreaIssues={activeAreaIssues}
@@ -3035,7 +3002,10 @@ export default function App() {
                   onVerifyIssue={handleVerifyIssue}
                   resolvedIssueIds={resolvedIssueIds}
                   isComparing={isComparing}
-                  setIsComparing={setIsComparing}
+                  setIsComparing={(next) => {
+                    if (next === false) exitCompare();
+                    else setIsComparing(next);
+                  }}
                   onStartCompare={() => startCompare('wards')}
                   compareMode={compareMode}
                   onCompareModeChange={handleCompareModeChange}
@@ -3043,6 +3013,8 @@ export default function App() {
                   compareWardB={compareWardB}
                   onClearCompareWard={clearCompareWardSlot}
                   onLocateCompareWard={locateCompareWard}
+                  onSearchComparePlace={searchCompareWardPlace}
+                  onPickCompareOnMap={() => setMobilePanelOpen(false)}
                   locateCompareBusy={locateCompareBusy}
                   locateCompareError={locateCompareError}
                   datasetFilters={datasetFilters}
@@ -3195,10 +3167,6 @@ export default function App() {
 
 
 
-              {activeTab === 'assistant' && (
-                <ClaudeConnectPanel />
-              )}
-
             </AnimatePresence>
           </div>
         </section>
@@ -3276,8 +3244,8 @@ export default function App() {
             )}
           </AnimatePresence>
 
-          {/* Where am I? — live neighbourhood cue (under Map layers on mobile) */}
-          {isMobile && !mobilePanelOpen && !datasetDropdownOpen && (
+          {/* Where am I? — only after map tools reveal; skip while comparing (scorecard is primary) */}
+          {isMobile && mapToolsRevealed && !mobilePanelOpen && !datasetDropdownOpen && !isComparing && (
             <div className="absolute top-14 left-3 z-[610] max-w-[calc(100%-5.5rem)]">
               <NeighbourhoodChip label={neighbourhoodLabel} loading={neighbourhoodLoading} />
             </div>
@@ -3297,7 +3265,7 @@ export default function App() {
                 setActiveTab('area');
                 setMobilePanelOpen(true);
               }}
-              onExit={() => setIsComparing(false)}
+              onExit={exitCompare}
               regionAData={regionAData}
               regionBData={regionBData}
               panToRegion={panToRegion}
@@ -3315,18 +3283,16 @@ export default function App() {
                 className="w-full min-h-[48px] rounded-xl border border-[#DCD9D2] bg-white/95 backdrop-blur-md shadow-lg px-4 text-sm font-semibold text-[#16181D] flex items-center justify-between gap-3"
               >
                 <span>
-                  {!compareWardA
-                    ? 'Tap a ward · Compare'
-                    : !compareWardB
-                      ? 'Tap Ward B · Compare'
-                      : 'View ward scorecard'}
+                  {!compareWardA || !compareWardB
+                    ? 'Open scorecard · pick wards'
+                    : 'View ward scorecard'}
                 </span>
                 <span className="text-[#C2410C] text-xs font-bold uppercase tracking-wide">Open</span>
               </button>
             </div>
           )}
 
-          {/* Places/Issues strip — fixed above bottom nav so iPhone Chrome can’t clip it */}
+          {/* Places strip — opt-in on mobile (hidden by default) so the map stays clear */}
           {isMobile && mapToolsRevealed && !mobilePanelOpen && !pickedPoint && !viewportStripHidden && !isComparing && (
             <div className="fixed left-3 z-[2050] bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] max-w-[calc(100vw-5.5rem)]">
               <ViewportPlacesStrip
@@ -3338,26 +3304,11 @@ export default function App() {
               />
             </div>
           )}
-          {isMobile && mapToolsRevealed && isComparing && !mobilePanelOpen && !pickedPoint && !viewportStripHidden && (
-            <div className="fixed left-3 top-[calc(3.75rem+env(safe-area-inset-top,0px))] z-[2050] max-w-[calc(100vw-5.5rem)]">
-              <ViewportPlacesStrip
-                totalAssets={mobileViewportMetrics.totalAssets}
-                totalChallenges={mobileViewportMetrics.totalChallenges}
-                neighbourhoodLabel={neighbourhoodLabel}
-                areaTag={`Area ${activeViewport}`}
-                onOpen={() => {
-                  setActiveTab('area');
-                  setMobilePanelOpen(true);
-                }}
-                onDismiss={() => setViewportStripHidden(true)}
-              />
-            </div>
-          )}
-          {isMobile && mapToolsRevealed && !mobilePanelOpen && viewportStripHidden && !pickedPoint && (
+          {isMobile && mapToolsRevealed && !mobilePanelOpen && viewportStripHidden && !pickedPoint && !isComparing && (
             <button
               type="button"
               onClick={() => setViewportStripHidden(false)}
-              className={`fixed left-3 z-[2050] text-[10px] font-bold uppercase tracking-widest text-[#4B5059] bg-white/95 border border-[#DCD9D2] rounded-full px-3 py-1.5 ${isComparing ? 'top-[calc(3.75rem+env(safe-area-inset-top,0px))]' : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]'}`}
+              className="fixed left-3 z-[2050] bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] text-[10px] font-bold uppercase tracking-widest text-[#4B5059] bg-white/95 border border-[#DCD9D2] rounded-full px-3 py-1.5"
             >
               Show places
             </button>
@@ -3692,56 +3643,60 @@ export default function App() {
         </div>
       </main>
 
-      {/* --- MOBILE BOTTOM NAV --- */}
+      {/* --- MOBILE BOTTOM NAV — same IA as Home: Home · Map · Compare · Data · Stories --- */}
       {isMobile && (
         <nav className="fixed bottom-0 inset-x-0 z-[2100] h-[calc(4rem+env(safe-area-inset-bottom,0px))] bg-[#F6F5F2]/95 backdrop-blur-md border-t border-[#DCD9D2] flex items-stretch justify-around px-1 pb-[env(safe-area-inset-bottom,0px)]">
           {[
-            { id: 'area', label: 'Explore', Icon: MapIcon },
-            { id: 'assistant', label: 'Ask', Icon: Sparkles },
+            { id: 'home', label: 'Home', Icon: Home },
+            { id: 'map', label: 'Map', Icon: MapIcon },
+            { id: 'compare', label: 'Compare', Icon: Columns2 },
             { id: 'data', label: 'Data', Icon: ClipboardList },
             { id: 'stories', label: 'Stories', Icon: BookOpen },
-            { id: 'compare', label: 'Compare', Icon: Columns2 },
           ].map(({ id, label, Icon }) => {
-            const active = id === 'compare'
-              ? isComparing
-              : id !== 'data' && id !== 'stories' && activeTab === id && mobilePanelOpen;
+            const active =
+              id === 'compare' ? isComparing
+                : id === 'map' ? !isComparing
+                  : false;
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => {
+                  const base = String(process.env.PUBLIC_URL || '').replace(/\/$/, '');
+                  if (id === 'home') {
+                    window.location.assign(`${base}/` || '/');
+                    return;
+                  }
                   if (id === 'data') {
-                    const base = String(process.env.PUBLIC_URL || '').replace(/\/$/, '');
                     window.location.assign(`${base}/data` || '/data');
                     return;
                   }
                   if (id === 'stories') {
-                    const base = String(process.env.PUBLIC_URL || '').replace(/\/$/, '');
                     window.location.assign(`${base}/stories` || '/stories');
+                    return;
+                  }
+                  if (id === 'map') {
+                    if (isComparing) exitCompare();
+                    setActiveTab('area');
+                    setMobilePanelOpen(false);
                     return;
                   }
                   if (id === 'compare') {
                     if (isComparing) {
-                      if (mobilePanelOpen && activeTab === 'area') {
-                        setMobilePanelOpen(false);
-                      } else {
-                        setActiveTab('area');
-                        setMobilePanelOpen(true);
-                      }
+                      setActiveTab('area');
+                      setMobilePanelOpen(true);
                     } else {
                       startCompare('wards');
                     }
                     return;
                   }
-                  if (activeTab === id && mobilePanelOpen) setMobilePanelOpen(false);
-                  else openMobileTab(id);
                 }}
-                className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold tracking-wide ${active
+                className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold tracking-wide ${active
                     ? 'text-[#16181D]'
                     : 'text-[#4B5059]'
                   }`}
               >
-                <Icon className="w-5 h-5" />
+                <Icon className={`w-5 h-5 ${active ? 'text-[#C2410C]' : ''}`} />
                 {label}
               </button>
             );

@@ -1,8 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   ArrowLeft, Activity, School, Hospital, AlertTriangle, Lightbulb, MapPin,
-  Navigation, Loader2, X, ClipboardCheck, Trash2, Droplet,
+  Navigation, Loader2, X, ClipboardCheck, Trash2, Droplet, Search,
 } from 'lucide-react';
 import { wardDisplayName } from '../geo/boundaries';
 
@@ -185,6 +185,8 @@ export default function AreaComparison({
   compareWardB = null,
   onClearCompareWard,
   onLocateCompareWard,
+  onSearchComparePlace,
+  onPickCompareOnMap,
   locateCompareBusy = false,
   locateCompareError = '',
   onOpenWardNukkad,
@@ -194,6 +196,7 @@ export default function AreaComparison({
   onShowIndia,
 }) {
   const isWards = compareMode === 'wards';
+  const [placeQuery, setPlaceQuery] = useState('');
   const cmA = regionAData?.compareMetrics || emptyMetrics;
   const cmB = regionBData?.compareMetrics || emptyMetrics;
   const mA = cmA.metrics || emptyMetrics.metrics;
@@ -216,11 +219,19 @@ export default function AreaComparison({
   })).filter((row) => row.a != null || row.b != null);
 
   const anyAreaData = areaRows.some((r) => r.a !== null || r.b !== null);
+  const nextSlot = !compareWardA ? 'A' : !compareWardB ? 'B' : null;
   const pickHint = !compareWardA
-    ? 'Locate yourself or pick a city, then tap Ward A on the map.'
+    ? 'Search a place, use your location, or pick Ward A on the map.'
     : !compareWardB
-      ? 'Tap a nearby ward for Ward B.'
-      : 'Both wards selected — clear one to re-pick';
+      ? 'Add Ward B the same way — search, locate, or pick on the map.'
+      : 'Both wards selected — numbers update in the table below. Clear one to re-pick.';
+
+  const submitPlaceSearch = (e) => {
+    e?.preventDefault?.();
+    const q = placeQuery.trim();
+    if (q.length < 2 || typeof onSearchComparePlace !== 'function') return;
+    onSearchComparePlace(q);
+  };
 
   return (
     <motion.div
@@ -262,7 +273,7 @@ export default function AreaComparison({
           </h2>
           <p className="text-sm text-[#4B5059] leading-relaxed">
             {isWards
-              ? 'Go to a city (or use your location), then tap two wards. See size, population, and what’s nearby.'
+              ? 'Pick two wards, then read the scorecard side by side. Search or locate first; tap the map only if you prefer.'
               : 'Search or pan Area A and Area B on the map, then read schools, health centres, and street issues below.'}
           </p>
         </div>
@@ -332,6 +343,36 @@ export default function AreaComparison({
               </div>
             )}
 
+            {typeof onSearchComparePlace === 'function' && nextSlot && (
+              <form className="flex flex-col gap-2" onSubmit={submitPlaceSearch}>
+                <label htmlFor="sd-compare-place" className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059]">
+                  {`Find Ward ${nextSlot}`}
+                </label>
+                <div className="flex gap-2">
+                  <div className="relative flex-1 min-w-0">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#4B5059]" aria-hidden />
+                    <input
+                      id="sd-compare-place"
+                      type="search"
+                      autoComplete="off"
+                      value={placeQuery}
+                      onChange={(e) => setPlaceQuery(e.target.value)}
+                      placeholder="Colony, area or city"
+                      disabled={locateCompareBusy}
+                      className="w-full min-h-[44px] pl-10 pr-3 rounded-lg border border-[#DCD9D2] bg-white text-[16px] text-[#16181D] placeholder:text-[#9C978D] focus:outline-none focus:border-[#9C978D]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={locateCompareBusy || placeQuery.trim().length < 2}
+                    className="shrink-0 min-h-[44px] px-4 rounded-lg bg-[#16181D] text-white text-sm font-semibold disabled:opacity-50"
+                  >
+                    Add
+                  </button>
+                </div>
+              </form>
+            )}
+
             {typeof onLocateCompareWard === 'function' && (
               <button
                 type="button"
@@ -347,6 +388,17 @@ export default function AreaComparison({
                 {locateCompareBusy ? 'Finding your ward…' : 'Use my location'}
               </button>
             )}
+
+            {typeof onPickCompareOnMap === 'function' && nextSlot && (
+              <button
+                type="button"
+                onClick={onPickCompareOnMap}
+                className="w-full min-h-[44px] rounded-lg border border-[#DCD9D2] bg-white text-[#16181D] font-semibold text-sm hover:bg-[#F1EFEA] active:scale-[0.98] transition-all"
+              >
+                {`Pick Ward ${nextSlot} on the map`}
+              </button>
+            )}
+
             {locateCompareError ? (
               <p className="text-xs text-[#9A3412] leading-relaxed">{locateCompareError}</p>
             ) : (

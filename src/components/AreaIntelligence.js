@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Target, CheckCircle2, Sparkles, ArrowLeft, ChevronDown, Search, Loader2, User, Zap, Check, ChevronRight, MapPin, Navigation, Users } from 'lucide-react';
+import { Target, CheckCircle2, ArrowLeft, ChevronDown, Search, Loader2, User, Zap, Check, ChevronRight, MapPin, Navigation, Users } from 'lucide-react';
 import { OVERVIEW_ZOOM_MAX } from '../geo/boundaries';
 
 /** Citizen-facing labels for the s1d-style “in this part of the map” list */
@@ -217,7 +217,7 @@ const RegionSearchInput = ({ region, panToRegion, getMapCenter, mapCenter }) => 
   );
 };
 
-export default function AreaIntelligence({ activeAreaIssues, activeAreaActions = [], activeActionFiltersList = { categories: [], actionTypes: [] }, regionAData, regionBData, impactFilter, setImpactFilter, actionTypeFilter, setActionTypeFilter, ISSUE_CONFIG, setActiveFilters, panToRegion, getMapCenter, getMapBounds, mapCenters, onVerifyIssue, resolvedIssueIds = [], isComparing, setIsComparing, onStartCompare, compareMode = 'wards', onCompareModeChange, compareWardA = null, compareWardB = null, onClearCompareWard, onLocateCompareWard, locateCompareBusy = false, locateCompareError = '', onIssueSelect, onWardInfo, datasetFilters = [], onBackToMaps, neighbourhoodLabel, mapZoom = 12, selectedCity = null, focusCities = [], onCitySelect, onLocateMe, locateBusy = false, onShowIndia, onOpenActiveCitizens, activeCitizensTotal = 0, activeCitizensLoading = false, citySummary = null, citySummaryOpen = false, onToggleCitySummary, selectedWard = null, onClearSelectedWard, onOpenWardNukkad, onOpenWardActiveCitizens }) {
+export default function AreaIntelligence({ activeAreaIssues, activeAreaActions = [], activeActionFiltersList = { categories: [], actionTypes: [] }, regionAData, regionBData, impactFilter, setImpactFilter, actionTypeFilter, setActionTypeFilter, ISSUE_CONFIG, setActiveFilters, panToRegion, getMapCenter, getMapBounds, mapCenters, onVerifyIssue, resolvedIssueIds = [], isComparing, setIsComparing, onStartCompare, compareMode = 'wards', onCompareModeChange, compareWardA = null, compareWardB = null, onClearCompareWard, onLocateCompareWard, onSearchComparePlace, onPickCompareOnMap, locateCompareBusy = false, locateCompareError = '', onIssueSelect, onWardInfo, datasetFilters = [], onBackToMaps, neighbourhoodLabel, mapZoom = 12, selectedCity = null, focusCities = [], onCitySelect, onLocateMe, locateBusy = false, onShowIndia, onOpenActiveCitizens, activeCitizensTotal = 0, activeCitizensLoading = false, citySummary = null, citySummaryOpen = false, onToggleCitySummary, selectedWard = null, onClearSelectedWard, onOpenWardNukkad, onOpenWardActiveCitizens }) {
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showImpactFeed, setShowImpactFeed] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -364,6 +364,8 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
              compareWardB={compareWardB}
              onClearCompareWard={onClearCompareWard}
              onLocateCompareWard={onLocateCompareWard}
+             onSearchComparePlace={onSearchComparePlace}
+             onPickCompareOnMap={onPickCompareOnMap}
              locateCompareBusy={locateCompareBusy}
              locateCompareError={locateCompareError}
              onOpenWardNukkad={onOpenWardNukkad}

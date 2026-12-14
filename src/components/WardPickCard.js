@@ -36,7 +36,7 @@ export default function WardPickCard({ onSeeWard, onClose, isMobile }) {
         <button
           type="button"
           onClick={onSeeWard}
-          className="w-full min-h-[48px] rounded-xl border-2 border-orange-400 bg-transparent text-base font-semibold text-zinc-100 hover:bg-orange-400/10 active:scale-[0.98] transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
+          className="w-full min-h-[48px] rounded-xl bg-white text-zinc-900 text-base font-semibold hover:bg-zinc-200 active:scale-[0.98] transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-100"
         >
           See this ward
         </button>

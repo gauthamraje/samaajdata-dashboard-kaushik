@@ -28,7 +28,6 @@ import {
   VolumeX,
   Car,
   Map as MapIcon,
-  AlertCircle,
   TrendingUp,
   CheckCircle2,
   Sparkles,
@@ -434,6 +433,9 @@ export default function App() {
   const [neighbourhoodLoading, setNeighbourhoodLoading] = useState(false);
   const neighbourhoodGeoRef = useRef(null);
   const [viewportStripHidden, setViewportStripHidden] = useState(false);
+  // Quieter first paint: places strip + zoom appear after pan/zoom or a short delay
+  const [mapToolsRevealed, setMapToolsRevealed] = useState(false);
+  const mapToolsRevealArmedRef = useRef(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
@@ -463,9 +465,19 @@ export default function App() {
     if (isMobile && isComparing) {
       setActiveTab('area');
       setMobilePanelOpen(false);
-      setViewportStripHidden(false);
     }
   }, [isComparing, isMobile]);
+
+  // Reveal map chrome (places strip, zoom ±) after first interaction or ~4s
+  useEffect(() => {
+    const arm = setTimeout(() => { mapToolsRevealArmedRef.current = true; }, 1200);
+    return () => clearTimeout(arm);
+  }, []);
+  useEffect(() => {
+    if (mapToolsRevealed) return undefined;
+    const t = setTimeout(() => setMapToolsRevealed(true), 4000);
+    return () => clearTimeout(t);
+  }, [mapToolsRevealed]);
 
   // Live “where am I?” label from map centre (Nominatim), debounced.
   useEffect(() => {
@@ -1683,7 +1695,10 @@ export default function App() {
 
     updateGlobalContext();
 
-    const onMoveEnd = () => updateGlobalContext();
+    const onMoveEnd = () => {
+      if (mapToolsRevealArmedRef.current) setMapToolsRevealed(true);
+      updateGlobalContext();
+    };
 
     if (mapInstance.current) {
       mapInstance.current.on('moveend', onMoveEnd);
@@ -1849,11 +1864,14 @@ export default function App() {
   const mobileViewportMetrics = summarizeViewportMetrics(activeAreaIssues, resolvedIssueIds, datasetFilters);
 
   return (
-    <div className={`flex flex-col h-screen w-screen bg-[#0A0A0A] overflow-hidden font-sans antialiased select-none text-white ${isMobile ? 'pb-16' : ''}`}>
+    <div className={`flex flex-col h-screen w-screen bg-[#0A0A0A] overflow-hidden font-sans antialiased select-none text-white ${isMobile ? 'pb-[calc(4rem+env(safe-area-inset-bottom,0px))]' : ''}`}>
       {/* --- TOP BAR --- */}
       <nav className="h-14 md:h-[72px] px-3 md:px-6 flex items-center justify-between gap-2 border-b border-zinc-800 bg-[#0A0A0A] z-[2000] shrink-0">
         <div className="flex items-center gap-2 shrink-0">
-          <h1 className="text-lg md:text-2xl font-black tracking-tighter text-white">SamaajData</h1>
+          <h1 className="text-lg md:text-2xl font-black tracking-tighter text-white">
+            <span className="md:hidden">SD</span>
+            <span className="hidden md:inline">SamaajData</span>
+          </h1>
         </div>
 
         <div className="flex-1 max-w-2xl mx-1 md:mx-12 min-w-0">
@@ -1863,10 +1881,10 @@ export default function App() {
               <div className="relative h-full flex items-center border-r border-zinc-800 shrink-0">
                 <button
                   onClick={() => setShowCityDropdown(!showCityDropdown)}
-                  className="flex items-center gap-1 px-2.5 md:px-4 h-full text-[12px] md:text-[13px] font-medium text-zinc-300 hover:text-white transition-colors"
+                  className="flex items-center gap-1 px-2 md:px-4 h-full text-[12px] md:text-[13px] font-medium text-zinc-300 hover:text-white transition-colors"
                 >
                   <MapPin className="w-3.5 h-3.5" />
-                  <span className="max-w-[72px] md:max-w-none truncate">{selectedCity.name}</span>
+                  <span className="max-w-[56px] md:max-w-none truncate">{selectedCity.name}</span>
                   <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showCityDropdown ? 'rotate-180' : ''}`} />
                 </button>
 
@@ -1904,7 +1922,8 @@ export default function App() {
                   onFocus={() => { if (searchResults.length > 0) setShowSearchDropdown(true) }}
                   onBlur={() => setTimeout(() => setShowSearchDropdown(false), 200)}
                   placeholder="Search your area or a place"
-                  className="w-full h-full bg-transparent pl-10 pr-4 text-[13px] text-zinc-200 focus:outline-none placeholder:text-zinc-500"
+                  className="w-full h-full bg-transparent pl-10 pr-4 text-base text-zinc-200 focus:outline-none placeholder:text-zinc-500"
+                  style={{ fontSize: 16 }}
                 />
                 {isSearching && (
                   <Loader2 className="absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4 text-emerald-500 animate-spin" strokeWidth={3} />
@@ -1997,18 +2016,8 @@ export default function App() {
               </span>
             </button>
             <button
-              onClick={() => setActiveTab('problem')}
-              className={`p-2 rounded-lg transition-colors relative group ${activeTab === 'problem' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
-            >
-              <AlertCircle className="w-5 h-5" />
-              <span className="absolute left-full ml-4 px-2 py-1 bg-zinc-800 text-white text-xs font-bold rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-[3000]">
-                Pin details
-              </span>
-            </button>
-
-            <button
               onClick={() => setActiveTab('assistant')}
-              className={`p-2 rounded-lg transition-colors relative group ${activeTab === 'assistant' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shadow-[0_0_15px_rgba(16,185,129,0.15)]' : 'text-zinc-500 hover:text-emerald-400/80 hover:bg-emerald-500/5'}`}
+              className={`p-2 rounded-lg transition-colors relative group ${activeTab === 'assistant' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
             >
               <Sparkles className="w-5 h-5" />
               <span className="absolute left-full ml-4 px-2 py-1 bg-zinc-800 text-white text-xs font-bold rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-[3000]">
@@ -2027,6 +2036,11 @@ export default function App() {
             </button>
             <button
               onClick={() => {
+                if (isComparing) {
+                  // Stay in compare — open Explore panel (scorecard); exit only via Done comparing
+                  setActiveTab('area');
+                  return;
+                }
                 setIsComparing(true);
                 setActiveTab('area');
               }}
@@ -2034,7 +2048,7 @@ export default function App() {
             >
               <Columns2 className="w-5 h-5" />
               <span className="absolute left-full ml-4 px-2 py-1 bg-zinc-800 text-white text-xs font-bold rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-[3000]">
-                Compare areas
+                {isComparing ? 'Compare scorecard' : 'Compare areas'}
               </span>
             </button>
           </div>
@@ -2346,6 +2360,8 @@ export default function App() {
               onExit={() => setIsComparing(false)}
               regionAData={regionAData}
               regionBData={regionBData}
+              panToRegion={panToRegion}
+              mapCenters={mapCenters}
             />
           )}
 
@@ -2359,9 +2375,9 @@ export default function App() {
             )}
           </AnimatePresence>
 
-          {/* Places / Issues strip while panning — dismissible */}
-          {isMobile && !mobilePanelOpen && !pickedPoint && !viewportStripHidden && !isComparing && (
-            <div className="absolute left-3 bottom-4 z-[600]">
+          {/* Places/Issues strip — fixed above bottom nav so iPhone Chrome can’t clip it */}
+          {isMobile && mapToolsRevealed && !mobilePanelOpen && !pickedPoint && !viewportStripHidden && !isComparing && (
+            <div className="fixed left-3 z-[2050] bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] max-w-[calc(100vw-5.5rem)]">
               <ViewportPlacesStrip
                 totalAssets={mobileViewportMetrics.totalAssets}
                 totalChallenges={mobileViewportMetrics.totalChallenges}
@@ -2371,8 +2387,8 @@ export default function App() {
               />
             </div>
           )}
-          {isMobile && isComparing && !mobilePanelOpen && !pickedPoint && !viewportStripHidden && (
-            <div className="absolute left-3 top-[5.75rem] z-[605] max-w-[calc(100%-5rem)]">
+          {isMobile && mapToolsRevealed && isComparing && !mobilePanelOpen && !pickedPoint && !viewportStripHidden && (
+            <div className="fixed left-3 top-[calc(3.75rem+env(safe-area-inset-top,0px))] z-[2050] max-w-[calc(100vw-5.5rem)]">
               <ViewportPlacesStrip
                 totalAssets={mobileViewportMetrics.totalAssets}
                 totalChallenges={mobileViewportMetrics.totalChallenges}
@@ -2386,11 +2402,11 @@ export default function App() {
               />
             </div>
           )}
-          {isMobile && !mobilePanelOpen && viewportStripHidden && !pickedPoint && (
+          {isMobile && mapToolsRevealed && !mobilePanelOpen && viewportStripHidden && !pickedPoint && (
             <button
               type="button"
               onClick={() => setViewportStripHidden(false)}
-              className={`absolute left-3 z-[600] text-[10px] font-bold uppercase tracking-widest text-zinc-400 bg-black/80 border border-zinc-700 rounded-full px-3 py-1.5 ${isComparing ? 'top-[5.75rem]' : 'bottom-4'}`}
+              className={`fixed left-3 z-[2050] text-[10px] font-bold uppercase tracking-widest text-zinc-400 bg-black/90 border border-zinc-700 rounded-full px-3 py-1.5 ${isComparing ? 'top-[calc(3.75rem+env(safe-area-inset-top,0px))]' : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]'}`}
             >
               Show places
             </button>
@@ -2408,9 +2424,9 @@ export default function App() {
               </div>
             )}
 
-          {/* Zoom controls — hide on mobile while Map layers is open (keyboard/sheet conflict) */}
-          {!(isMobile && datasetDropdownOpen) && (
-            <div className={`absolute right-3 md:right-6 z-[600] flex flex-col rounded-2xl overflow-hidden border border-zinc-700 bg-black/80 backdrop-blur-md shadow-2xl ${isMobile ? (isComparing && !mobilePanelOpen ? 'bottom-[min(54vh,440px)]' : 'bottom-4') : 'bottom-28'}`}>
+          {/* Zoom controls — deferred until map tools reveal; hide on mobile while layers open */}
+          {mapToolsRevealed && !(isMobile && datasetDropdownOpen) && (
+            <div className={`absolute right-3 md:right-6 z-[600] flex flex-col rounded-2xl overflow-hidden border border-zinc-700 bg-black/80 backdrop-blur-md shadow-2xl ${isMobile ? (isComparing && !mobilePanelOpen ? 'bottom-[calc(4rem+env(safe-area-inset-bottom,0px)+12.5rem)]' : 'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))]') : 'bottom-28'}`}>
               <button
                 onClick={() => (isComparing && activeViewport === 'B' ? mapInstance2.current : mapInstance.current)?.zoomIn()}
                 title="Zoom in"
@@ -2689,7 +2705,6 @@ export default function App() {
         <nav className="fixed bottom-0 inset-x-0 z-[2100] h-16 bg-[#0A0A0A]/95 backdrop-blur-md border-t border-zinc-800 flex items-stretch justify-around px-1 pb-[env(safe-area-inset-bottom)]">
           {[
             { id: 'area', label: 'Explore', Icon: MapIcon },
-            { id: 'problem', label: 'Details', Icon: AlertCircle },
             { id: 'assistant', label: 'Ask', Icon: Sparkles },
             { id: 'home', label: 'About', Icon: Info },
             { id: 'compare', label: 'Compare', Icon: Columns2 },
@@ -2704,9 +2719,8 @@ export default function App() {
                 onClick={() => {
                   if (id === 'compare') {
                     if (isComparing) {
-                      // Second tap while comparing: open full scorecard, or exit if already open
+                      // Toggle scorecard sheet only — leave compare via Done comparing
                       if (mobilePanelOpen && activeTab === 'area') {
-                        setIsComparing(false);
                         setMobilePanelOpen(false);
                       } else {
                         setActiveTab('area');
@@ -2715,7 +2729,7 @@ export default function App() {
                     } else {
                       setIsComparing(true);
                       setActiveTab('area');
-                      setMobilePanelOpen(false); // map-first + peek
+                      setMobilePanelOpen(false); // map-first + half-sheet
                     }
                     return;
                   }
@@ -2723,9 +2737,7 @@ export default function App() {
                   else openMobileTab(id);
                 }}
                 className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold tracking-wide ${active
-                    ? id === 'assistant'
-                      ? 'text-emerald-400'
-                      : 'text-white'
+                    ? 'text-white'
                     : 'text-zinc-500'
                   }`}
               >
@@ -2763,8 +2775,9 @@ export default function App() {
             key="first-visit-intro"
             onDismiss={() => setShowFirstVisitIntro(false)}
             onSearchArea={() => {
+              setIsComparing(true);
+              setActiveTab('area');
               setMobilePanelOpen(false);
-              setTimeout(() => searchInputRef.current?.focus(), 50);
             }}
             onBrowseMap={() => {
               openMobileTab('area');

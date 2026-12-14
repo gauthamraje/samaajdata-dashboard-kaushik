@@ -120,9 +120,9 @@ export default function AreaComparison({
           <button
             type="button"
             onClick={() => setIsComparing(false)}
-            className="flex items-center gap-2 min-h-[40px] px-3 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white transition-colors"
+            className="flex items-center gap-2 min-h-[40px] px-3 rounded-lg text-xs font-semibold text-zinc-200 bg-zinc-900 border border-zinc-700 hover:bg-zinc-800 hover:text-white transition-colors"
           >
-            Exit compare
+            Done comparing
           </button>
         </div>
         <span className="text-[10px] text-zinc-500 font-medium text-right leading-snug max-w-[10rem] shrink-0">

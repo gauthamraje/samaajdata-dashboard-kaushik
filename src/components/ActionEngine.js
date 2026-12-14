@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import Confetti from 'react-confetti';
 import html2canvas from 'html2canvas';
 import { 
-  X, ChevronRight, ChevronDown, Mail, Share2, Camera, CheckCircle2, 
+  X, ChevronRight, ChevronDown, Mail, Share2, CheckCircle2,
   AlertTriangle, ShieldAlert, PackageSearch, PenTool, Check, ArrowLeft, Sparkles, MapPin, Info
 } from 'lucide-react';
 
@@ -211,52 +211,47 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
         </div>
       )}
 
-      {/* Header Image / Category Visual (Animates to thumbnail when actionLevel is set) */}
-      <motion.div 
-        layout
-        className={`relative w-full bg-zinc-900 shrink-0 overflow-hidden ${actionLevel ? 'h-28 rounded-b-3xl' : 'h-56'}`}
-      >
-        {hasImage ? (
-          <img src={selectedIssue.img} alt="Issue" className="w-full h-full object-cover" />
-        ) : (
-          /* Category-branded gradient placeholder for datasets without photos */
-          <div 
-            className="w-full h-full flex flex-col items-center justify-center gap-3"
-            style={{ background: `radial-gradient(ellipse at 50% 0%, ${issueColor}25 0%, #09090b 70%)` }}
-          >
-            <IssueIcon className="w-16 h-16 opacity-15" style={{ color: issueColor }} />
-            {!actionLevel && (
-              <span className="text-[10px] font-bold tracking-widest text-zinc-700 uppercase">
-                {partner || 'Verified Dataset'} · No Photo On Record
-              </span>
-            )}
-          </div>
-        )}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#121212] via-black/30 to-transparent" />
-        <button 
-          onClick={closeCard}
-          className="absolute top-4 right-4 w-8 h-8 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center text-white hover:bg-black transition-colors z-10 shadow-lg shadow-black/20"
-        >
-          <X className="w-4 h-4" />
-        </button>
-        <motion.div layout className={`absolute left-5 ${actionLevel ? 'bottom-3' : 'bottom-5'} flex items-center gap-2`}>
-          <div 
-            className="px-3 py-1.5 rounded-full text-xs font-bold text-white shadow-lg flex items-center gap-2 backdrop-blur-sm border border-white/10"
+      {/* Content-first chrome — photo only when we actually have one */}
+      <div className="sticky top-0 z-20 shrink-0 flex items-center justify-between gap-3 px-4 pt-4 pb-2 bg-[#121212]/95 backdrop-blur-md">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
+          <div
+            className="px-3 py-1.5 rounded-full text-xs font-bold text-white flex items-center gap-2 border border-white/10 shrink-0"
             style={{ backgroundColor: `${issueColor}cc` }}
           >
             <IssueIcon className="w-3.5 h-3.5" />
             {displayLabel}
           </div>
           {partner && !actionLevel && (
-            <div className="px-2.5 py-1 rounded-full text-[10px] font-bold text-zinc-400 bg-black/60 backdrop-blur-sm border border-zinc-700/60">
+            <div className="px-2.5 py-1 rounded-full text-[10px] font-bold text-zinc-400 bg-zinc-900 border border-zinc-700/60 truncate max-w-[10rem]">
               {partner}
             </div>
           )}
+        </div>
+        <button
+          type="button"
+          onClick={closeCard}
+          aria-label="Close"
+          className="w-9 h-9 shrink-0 rounded-full bg-zinc-900 border border-zinc-700 flex items-center justify-center text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {hasImage && !actionLevel && (
+        <motion.div
+          layout
+          className="relative w-full h-40 shrink-0 overflow-hidden mx-4 mt-1 rounded-xl border border-zinc-800"
+        >
+          <img
+            src={selectedIssue.img}
+            alt=""
+            className="w-full h-full object-cover"
+          />
         </motion.div>
-      </motion.div>
+      )}
 
       {/* Content */}
-      <motion.div layout className="p-6 flex flex-col gap-5">
+      <motion.div layout className="p-6 pt-4 flex flex-col gap-5">
         <motion.div layout>
           <motion.h2 layout className={`${actionLevel ? 'text-xl' : 'text-2xl'} font-semibold text-white tracking-tight mb-1.5 leading-snug`}>
             {selectedIssue.heading || `${displayLabel} Facility`}
@@ -541,8 +536,22 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
                   ref={certificateRef}
                   className="relative w-full aspect-[4/5] rounded-2xl overflow-hidden shadow-2xl bg-zinc-950 border border-zinc-800 flex flex-col"
                 >
-                  <div className="relative h-[45%] w-full">
-                    <img src={`${selectedIssue.img}?t=${Date.now()}`} crossOrigin="anonymous" className="absolute inset-0 w-full h-full object-cover opacity-60" />
+                  <div
+                    className="relative h-[45%] w-full"
+                    style={
+                      hasImage
+                        ? undefined
+                        : { background: `radial-gradient(ellipse at 50% 0%, ${issueColor}35 0%, #09090b 75%)` }
+                    }
+                  >
+                    {hasImage && (
+                      <img
+                        src={`${selectedIssue.img}?t=${Date.now()}`}
+                        crossOrigin="anonymous"
+                        alt=""
+                        className="absolute inset-0 w-full h-full object-cover opacity-60"
+                      />
+                    )}
                     <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-zinc-950/60 to-zinc-950" />
                     <div className="absolute top-4 left-4 flex items-center gap-2">
                       <div className="w-8 h-8 rounded bg-white flex items-center justify-center font-black text-black text-xs">SD</div>

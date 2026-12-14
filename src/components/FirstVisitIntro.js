@@ -74,7 +74,7 @@ export default function FirstVisitIntro({ onSearchArea, onBrowseMap, onDismiss }
             className="w-full min-h-[44px] rounded-xl bg-white text-black font-semibold text-sm flex items-center justify-center gap-2 hover:bg-zinc-200 active:scale-[0.98] transition-all"
           >
             <Search className="w-4 h-4" />
-            Search my area
+            Find & compare areas
           </button>
           <button
             type="button"

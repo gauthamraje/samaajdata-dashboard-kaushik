@@ -152,7 +152,8 @@ const RegionSearchInput = ({ region, panToRegion, getMapCenter, mapCenter }) => 
           onFocus={() => { setIsFocused(true); if (results.length > 0) setShowDropdown(true); }}
           onBlur={() => { setIsFocused(false); setTimeout(() => setShowDropdown(false), 200); }}
           placeholder="Search for a neighbourhood, or move the map"
-          className="w-full h-10 bg-black/20 border border-zinc-800/80 rounded-lg pl-10 pr-10 text-sm text-white outline-none transition-all focus:border-zinc-600 placeholder:text-zinc-600"
+          className="w-full min-h-[44px] h-11 bg-black/20 border border-zinc-800/80 rounded-lg pl-10 pr-10 text-base text-white outline-none transition-all focus:border-zinc-600 placeholder:text-zinc-600"
+          style={{ fontSize: 16 }}
         />
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
         {isSearching && (
@@ -572,7 +573,7 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                 <button
                   type="button"
                   onClick={onWardInfo}
-                  className="w-full min-h-[44px] rounded-lg border-2 border-orange-400 bg-transparent text-zinc-100 font-semibold text-sm hover:bg-orange-400/10 active:scale-[0.98] transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
+                  className="w-full min-h-[44px] rounded-lg border border-zinc-700 bg-transparent text-zinc-100 font-semibold text-sm hover:bg-zinc-800/60 active:scale-[0.98] transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-400"
                 >
                   Ward info
                 </button>

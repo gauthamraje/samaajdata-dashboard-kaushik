@@ -5,11 +5,14 @@ import { nukkadWardUrl } from '../config';
 
 /**
  * In-app window for Nukkad ward details (iframe + chrome).
+ * Embed always uses /ward?lat&long (Nukkad CSP allows framing from samaajdata.org).
+ * Optional `url` (GeoJSON nukkad_url) is only for “Open in new tab”.
  * mode: 'centre' | 'pin'
  */
-export default function NukkadWardOverlay({ lat, lng, mode = 'pin', onClose, isMobile }) {
+export default function NukkadWardOverlay({ lat, lng, mode = 'pin', url: urlProp, onClose, isMobile }) {
   const [iframeFailed, setIframeFailed] = useState(false);
-  const url = nukkadWardUrl(lat, lng);
+  const embedUrl = nukkadWardUrl(lat, lng);
+  const externalUrl = urlProp || embedUrl;
   const title =
     mode === 'centre' ? 'Ward at map centre · from Nukkad' : 'Ward at your pin · from Nukkad';
 
@@ -23,7 +26,7 @@ export default function NukkadWardOverlay({ lat, lng, mode = 'pin', onClose, isM
 
   return (
     <motion.div
-      className={`fixed inset-0 z-[4000] flex ${isMobile ? 'items-stretch' : 'items-center justify-center p-6'} bg-black/70`}
+      className={`fixed inset-0 z-[4000] flex ${isMobile ? 'items-stretch' : 'items-center justify-center p-6'} bg-[#16181D]/40`}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -45,23 +48,23 @@ export default function NukkadWardOverlay({ lat, lng, mode = 'pin', onClose, isM
         }`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-3 bg-[#0A0A0A] text-white">
+        <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-3 bg-[#F6F5F2] text-[#16181D]">
           <p className="text-sm font-medium truncate">{title}</p>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close ward info"
-            className="w-10 h-10 rounded-full flex items-center justify-center text-zinc-300 hover:text-white hover:bg-zinc-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
+            className="w-10 h-10 rounded-full flex items-center justify-center text-[#33363C] hover:text-[#16181D] hover:bg-[#F1EFEA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 relative bg-zinc-100">
+        <div className="flex-1 min-h-0 relative bg-[#F1EFEA]">
           {!iframeFailed ? (
             <iframe
               title={title}
-              src={url}
+              src={embedUrl}
               className="absolute inset-0 w-full h-full border-0"
               referrerPolicy="no-referrer-when-downgrade"
               sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-popups-to-escape-sandbox"
@@ -69,14 +72,14 @@ export default function NukkadWardOverlay({ lat, lng, mode = 'pin', onClose, isM
             />
           ) : (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 p-6 text-center">
-              <p className="text-base text-zinc-700">
+              <p className="text-base text-[#33363C]">
                 Ward details couldn't load in this window.
               </p>
               <a
-                href={url}
+                href={externalUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 min-h-[48px] px-5 rounded-lg bg-zinc-900 text-white text-base font-medium"
+                className="inline-flex items-center gap-2 min-h-[48px] px-5 rounded-lg bg-[#F1EFEA] text-[#16181D] text-base font-medium"
               >
                 Open on Nukkad
                 <ExternalLink className="w-4 h-4" aria-hidden="true" />
@@ -85,12 +88,12 @@ export default function NukkadWardOverlay({ lat, lng, mode = 'pin', onClose, isM
           )}
         </div>
 
-        <div className="shrink-0 px-4 py-2 border-t border-zinc-200 bg-zinc-50 flex justify-end">
+        <div className="shrink-0 px-4 py-2 border-t border-[#E8E5DE] bg-[#F6F5F2] flex justify-end">
           <a
-            href={url}
+            href={externalUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-sm text-zinc-600 hover:text-zinc-900 underline underline-offset-2"
+            className="inline-flex items-center gap-1.5 text-sm text-[#4B5059] hover:text-[#16181D] underline underline-offset-2"
           >
             Open in new tab
             <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />

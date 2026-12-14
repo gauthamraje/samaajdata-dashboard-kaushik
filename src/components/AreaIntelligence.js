@@ -1,6 +1,33 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Target, CheckCircle2, Sparkles, ArrowLeft, ChevronDown, Search, Loader2, User, Zap, Check, ChevronRight, MapPin } from 'lucide-react';
+import { Target, CheckCircle2, Sparkles, ArrowLeft, ChevronDown, Search, Loader2, User, Zap, Check, ChevronRight, MapPin, Navigation, Users } from 'lucide-react';
+import { OVERVIEW_ZOOM_MAX } from '../geo/boundaries';
+
+/** Citizen-facing labels for the s1d-style “in this part of the map” list */
+const VIEW_TYPE_LABELS = {
+  Schools: 'Schools',
+  School: 'Schools',
+  Facility: 'Health centres',
+  Health: 'Health centres',
+  Toilets: 'Public toilets',
+  Multi: 'Street checks',
+  Infrastructure: 'Street checks',
+  'Household Audit': 'Household water checks',
+  'Water Availability': 'Household water checks',
+  'Waste Segregation': 'Waste segregation checks',
+  'Waste Audit': 'Waste audits',
+  'Water Quality': 'Water quality checks',
+  'Drain Audit': 'Drain audits',
+  StreetLights: 'Street light checks',
+  Trees: 'Trees',
+  Rainfall: 'Rainfall',
+  Roads: 'Road checks',
+  'Livelihood and Schemes': 'Livelihood & schemes',
+  'Water Efficient Zone': 'Water-efficient zones',
+};
+
+const citizenTypeLabel = (type, issueConfig = {}) =>
+  VIEW_TYPE_LABELS[type] || issueConfig[type]?.label || type;
 import AreaComparison from './AreaComparison';
 import API_BASE from '../config';
 import { isPlaceBucket, matchesDatasetFilters } from '../utils/placeIssueBuckets';
@@ -29,13 +56,13 @@ const FilterDropdown = ({ label, options, value, onChange }) => {
     <div className="relative flex-1 min-w-[120px]" ref={dropdownRef}>
       <button 
         onClick={() => setIsOpen(!isOpen)}
-        className={`flex items-center justify-between w-full px-3 py-2 rounded-lg transition-colors border ${isOpen ? 'bg-zinc-900 border-zinc-700' : 'bg-zinc-900/50 border-zinc-800/80 hover:bg-zinc-900'}`}
+        className={`flex items-center justify-between w-full px-3 py-2 rounded-lg transition-colors border ${isOpen ? 'bg-[#F1EFEA] border-[#DCD9D2]' : 'bg-[#F1EFEA] border-[#E8E5DE] hover:bg-[#F1EFEA]'}`}
       >
         <div className="flex flex-col items-start overflow-hidden">
-          <span className="text-[9px] font-bold tracking-widest text-zinc-500 uppercase">{label}</span>
-          <span className="text-xs font-semibold text-zinc-200 truncate w-full text-left">{value}</span>
+          <span className="text-[9px] font-bold tracking-widest text-[#4B5059] uppercase">{label}</span>
+          <span className="text-xs font-semibold text-[#16181D] truncate w-full text-left">{value}</span>
         </div>
-        <ChevronDown className={`w-3.5 h-3.5 shrink-0 text-zinc-500 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+        <ChevronDown className={`w-3.5 h-3.5 shrink-0 text-[#4B5059] transition-transform ${isOpen ? 'rotate-180' : ''}`} />
       </button>
       
       <AnimatePresence>
@@ -45,15 +72,15 @@ const FilterDropdown = ({ label, options, value, onChange }) => {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 5 }}
             transition={{ duration: 0.15 }}
-            className="absolute top-full left-0 w-full mt-1.5 bg-[#121212] border border-zinc-800 rounded-lg shadow-2xl overflow-hidden z-[5000] max-h-48 overflow-y-auto [&::-webkit-scrollbar]:hidden"
+            className="absolute top-full left-0 w-full mt-1.5 bg-white border border-[#DCD9D2] rounded-lg shadow-2xl overflow-hidden z-[5000] max-h-48 overflow-y-auto [&::-webkit-scrollbar]:hidden"
           >
             {options.map(opt => (
               <button 
                 key={opt}
                 onClick={() => { onChange(opt); setIsOpen(false); }}
-                className="flex items-center justify-between w-full px-3 py-2.5 hover:bg-zinc-800/50 transition-colors text-left"
+                className="flex items-center justify-between w-full px-3 py-2.5 hover:bg-[#F1EFEA] transition-colors text-left"
               >
-                <span className={`text-[11px] font-medium truncate pr-2 ${value === opt ? 'text-emerald-400' : 'text-zinc-300'}`}>{opt}</span>
+                <span className={`text-[11px] font-medium truncate pr-2 ${value === opt ? 'text-emerald-400' : 'text-[#33363C]'}`}>{opt}</span>
                 {value === opt && <Check className="w-3 h-3 text-emerald-500 shrink-0" />}
               </button>
             ))}
@@ -152,12 +179,12 @@ const RegionSearchInput = ({ region, panToRegion, getMapCenter, mapCenter }) => 
           onFocus={() => { setIsFocused(true); if (results.length > 0) setShowDropdown(true); }}
           onBlur={() => { setIsFocused(false); setTimeout(() => setShowDropdown(false), 200); }}
           placeholder="Search for a neighbourhood, or move the map"
-          className="w-full min-h-[44px] h-11 bg-black/20 border border-zinc-800/80 rounded-lg pl-10 pr-10 text-base text-white outline-none transition-all focus:border-zinc-600 placeholder:text-zinc-600"
+          className="w-full min-h-[44px] h-11 bg-[#F6F5F2]/20 border border-[#E8E5DE] rounded-lg pl-10 pr-10 text-base text-[#16181D] outline-none transition-all focus:border-[#9C978D] placeholder:text-[#4B5059]"
           style={{ fontSize: 16 }}
         />
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#4B5059]" />
         {isSearching && (
-          <Loader2 className="absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 animate-spin" strokeWidth={3} />
+          <Loader2 className="absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#4B5059] animate-spin" strokeWidth={3} />
         )}
       </div>
 
@@ -167,7 +194,7 @@ const RegionSearchInput = ({ region, panToRegion, getMapCenter, mapCenter }) => 
             initial={{ opacity: 0, y: 5 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 5 }}
-            className="absolute top-full left-0 right-0 mt-2 bg-[#121212] border border-zinc-800 rounded-lg shadow-2xl overflow-hidden py-1 max-h-48 overflow-y-auto z-[5000] [&::-webkit-scrollbar]:hidden"
+            className="absolute top-full left-0 right-0 mt-2 bg-white border border-[#DCD9D2] rounded-lg shadow-2xl overflow-hidden py-1 max-h-48 overflow-y-auto z-[5000] [&::-webkit-scrollbar]:hidden"
           >
             {results.map((res, idx) => (
               <div
@@ -176,10 +203,10 @@ const RegionSearchInput = ({ region, panToRegion, getMapCenter, mapCenter }) => 
                   e.preventDefault();
                   handleSelect(res);
                 }}
-                className="px-4 py-2 hover:bg-zinc-800/50 cursor-pointer flex flex-col gap-0.5 border-b border-zinc-800/50 last:border-0 transition-colors"
+                className="px-4 py-2 hover:bg-[#F1EFEA] cursor-pointer flex flex-col gap-0.5 border-b border-[#E8E5DE] last:border-0 transition-colors"
               >
-                <span className="text-[12px] font-medium text-zinc-200 truncate">{res.display_name.split(',')[0]}</span>
-                <span className="text-[10px] text-zinc-500 truncate">{res.display_name.split(',').slice(1).join(',')}</span>
+                <span className="text-[12px] font-medium text-[#16181D] truncate">{res.display_name.split(',')[0]}</span>
+                <span className="text-[10px] text-[#4B5059] truncate">{res.display_name.split(',').slice(1).join(',')}</span>
               </div>
             ))}
           </motion.div>
@@ -189,7 +216,7 @@ const RegionSearchInput = ({ region, panToRegion, getMapCenter, mapCenter }) => 
   );
 };
 
-export default function AreaIntelligence({ activeAreaIssues, activeAreaActions = [], activeActionFiltersList = { categories: [], actionTypes: [] }, regionAData, regionBData, impactFilter, setImpactFilter, actionTypeFilter, setActionTypeFilter, ISSUE_CONFIG, setActiveFilters, panToRegion, getMapCenter, getMapBounds, mapCenters, onVerifyIssue, resolvedIssueIds = [], isComparing, setIsComparing, onIssueSelect, onWardInfo, datasetFilters = [], onBackToMaps, neighbourhoodLabel }) {
+export default function AreaIntelligence({ activeAreaIssues, activeAreaActions = [], activeActionFiltersList = { categories: [], actionTypes: [] }, regionAData, regionBData, impactFilter, setImpactFilter, actionTypeFilter, setActionTypeFilter, ISSUE_CONFIG, setActiveFilters, panToRegion, getMapCenter, getMapBounds, mapCenters, onVerifyIssue, resolvedIssueIds = [], isComparing, setIsComparing, onStartCompare, compareMode = 'wards', onCompareModeChange, compareWardA = null, compareWardB = null, onClearCompareWard, onLocateCompareWard, locateCompareBusy = false, locateCompareError = '', onIssueSelect, onWardInfo, datasetFilters = [], onBackToMaps, neighbourhoodLabel, mapZoom = 12, selectedCity = null, focusCities = [], onCitySelect, onLocateMe, locateBusy = false, onShowIndia, onOpenActiveCitizens, activeCitizensTotal = 0, activeCitizensLoading = false, selectedWard = null, onClearSelectedWard, onOpenWardNukkad }) {
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showImpactFeed, setShowImpactFeed] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -309,7 +336,10 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
   const sortedAssets = Object.entries(assetsMap).sort((a, b) => b[1] - a[1]);
   const sortedChallenges = Object.entries(challengesMap).sort((a, b) => b[1] - a[1]);
 
-
+  // Unified “in this part of the map” rows (s1d-style) — all types by count
+  const viewTypeRows = Object.entries({ ...assetsMap, ...challengesMap })
+    .sort((a, b) => b[1] - a[1]);
+  const viewRecordsTotal = totalAssets + totalChallenges;
 
   return (
     <motion.div 
@@ -322,11 +352,20 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
     >
       <AnimatePresence mode="wait">
         {(isComparing && !exploredRegion) ? (
-          <AreaComparison 
-             regionAData={regionAData} 
-             regionBData={regionBData} 
+          <AreaComparison
+             regionAData={regionAData}
+             regionBData={regionBData}
              setIsComparing={setIsComparing}
              onBackToMaps={onBackToMaps}
+             compareMode={compareMode}
+             onCompareModeChange={onCompareModeChange}
+             compareWardA={compareWardA}
+             compareWardB={compareWardB}
+             onClearCompareWard={onClearCompareWard}
+             onLocateCompareWard={onLocateCompareWard}
+             locateCompareBusy={locateCompareBusy}
+             locateCompareError={locateCompareError}
+             onOpenWardNukkad={onOpenWardNukkad}
              SearchInputA={<RegionSearchInput region="A" panToRegion={panToRegion} getMapCenter={getMapCenter} mapCenter={mapCenters ? mapCenters.A : null} />}
              SearchInputB={<RegionSearchInput region="B" panToRegion={panToRegion} getMapCenter={getMapCenter} mapCenter={mapCenters ? mapCenters.B : null} />}
              onExplore={(region, filter) => {
@@ -351,20 +390,20 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: 20 }}
             transition={{ duration: 0.2 }}
-            className="p-6 flex flex-col gap-4 h-full overflow-y-auto absolute inset-0 bg-[#0A0A0A] z-40"
+            className="p-6 flex flex-col gap-4 h-full overflow-y-auto absolute inset-0 bg-[#F6F5F2] z-40"
           >
             <button
               type="button"
               onClick={() => setPlacesList(null)}
-              className="flex items-center gap-2 text-xs font-medium text-zinc-500 hover:text-white transition-colors w-max"
+              className="flex items-center gap-2 text-xs font-medium text-[#4B5059] hover:text-[#16181D] transition-colors w-max"
             >
               <ArrowLeft className="w-4 h-4" />
               Back to summary
             </button>
 
             <div>
-              <h2 className="text-xl font-medium text-white tracking-tight mb-1">{placesList.type}</h2>
-              <p className="text-sm text-zinc-400">
+              <h2 className="text-xl font-medium text-[#16181D] tracking-tight mb-1">{placesList.type}</h2>
+              <p className="text-sm text-[#4B5059]">
                 {placesList.loading
                   ? 'Loading places in this view…'
                   : placesList.total > 0
@@ -375,7 +414,7 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
 
             {placesList.loading && (
               <div className="flex items-center justify-center py-12">
-                <Loader2 className="w-6 h-6 text-zinc-500 animate-spin" />
+                <Loader2 className="w-6 h-6 text-[#4B5059] animate-spin" />
               </div>
             )}
 
@@ -386,8 +425,8 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
             {!placesList.loading && !placesList.error && (
               <div className="flex flex-col gap-2 pb-8">
                 {placesList.items.length === 0 ? (
-                  <div className="p-4 rounded-xl border border-dashed border-zinc-800 text-center">
-                    <p className="text-xs text-zinc-500">Zoom or pan the map, then try again.</p>
+                  <div className="p-4 rounded-xl border border-dashed border-[#DCD9D2] text-center">
+                    <p className="text-xs text-[#4B5059]">Zoom or pan the map, then try again.</p>
                   </div>
                 ) : (
                   placesList.items.map((place) => (
@@ -400,18 +439,18 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                         }
                         if (typeof onIssueSelect === 'function') onIssueSelect(place.id);
                       }}
-                      className="w-full flex items-center gap-3 p-3.5 rounded-xl bg-zinc-900/40 border border-zinc-800/80 hover:border-zinc-600 hover:bg-zinc-900/70 transition-colors text-left"
+                      className="w-full flex items-center gap-3 p-3.5 rounded-xl bg-[#F1EFEA] border border-[#E8E5DE] hover:border-[#9C978D] hover:bg-[#F1EFEA] transition-colors text-left"
                     >
-                      <div className="w-9 h-9 rounded-lg bg-zinc-800/80 flex items-center justify-center shrink-0">
-                        <MapPin className="w-4 h-4 text-zinc-400" />
+                      <div className="w-9 h-9 rounded-lg bg-[#F1EFEA] flex items-center justify-center shrink-0">
+                        <MapPin className="w-4 h-4 text-[#4B5059]" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="text-sm font-medium text-zinc-100 truncate">{place.label || placesList.type}</div>
-                        <div className="text-[11px] text-zinc-500 truncate">
+                        <div className="text-sm font-medium text-[#16181D] truncate">{place.label || placesList.type}</div>
+                        <div className="text-[11px] text-[#4B5059] truncate">
                           {[place.subcategory, place.category].filter(Boolean).join(' · ')}
                         </div>
                       </div>
-                      <ChevronRight className="w-4 h-4 text-zinc-600 shrink-0" />
+                      <ChevronRight className="w-4 h-4 text-[#4B5059] shrink-0" />
                     </button>
                   ))
                 )}
@@ -425,7 +464,7 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: 20 }}
             transition={{ duration: 0.2 }}
-            className="p-8 flex flex-col gap-6 h-full overflow-y-auto absolute inset-0 bg-[#0A0A0A] z-40"
+            className="p-8 flex flex-col gap-6 h-full overflow-y-auto absolute inset-0 bg-[#F6F5F2] z-40"
           >
             {/* Header / Back Navigation */}
             <div className="flex flex-col gap-6">
@@ -434,24 +473,24 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                   setShowImpactFeed(false);
                   if (exploredRegion) setExploredRegion(null);
                 }}
-                className="flex items-center gap-2 text-xs font-medium text-zinc-500 hover:text-white transition-colors w-max"
+                className="flex items-center gap-2 text-xs font-medium text-[#4B5059] hover:text-[#16181D] transition-colors w-max"
               >
                 <ArrowLeft className="w-4 h-4" />
                 {exploredRegion ? 'Back to Comparison' : 'Back to Dashboard'}
               </button>
               
               <div>
-                <h2 className="text-xl font-medium text-white tracking-tight mb-1">
+                <h2 className="text-xl font-medium text-[#16181D] tracking-tight mb-1">
                   Area Impact Feed
                 </h2>
-                <p className="text-sm text-zinc-400">
+                <p className="text-sm text-[#4B5059]">
                   Live feed of civic actions in this region.
                 </p>
               </div>
             </div>
 
             {/* Enterprise Dual-Dropdown Filters */}
-            <div className="flex gap-4 mt-2 pb-6 border-b border-zinc-800/80 -mx-8 px-8">
+            <div className="flex gap-4 mt-2 pb-6 border-b border-[#E8E5DE] -mx-8 px-8">
                <FilterDropdown 
                  label="Category" 
                  options={['All Categories', ...(currentFilters?.categories || []).sort()]} 
@@ -471,7 +510,7 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
 
             {/* Seamless Enterprise Timeline */}
             <div className="relative mt-0 pb-8 pl-1">
-              <div className="absolute top-6 bottom-4 left-[13px] w-px bg-zinc-800/80 z-0"></div>
+              <div className="absolute top-6 bottom-4 left-[13px] w-px bg-[#F1EFEA] z-0"></div>
               
               <div className="flex flex-col">
                 {currentActions.filter(a => 
@@ -490,33 +529,33 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                     className="relative flex items-start gap-4 group cursor-pointer py-4"
                   >
                      {/* The Timeline Dot */}
-                     <div className="relative z-10 w-[26px] h-[26px] rounded-full bg-[#0A0A0A] flex items-center justify-center shrink-0 mt-0.5">
-                        <div className="w-[8px] h-[8px] rounded-full bg-zinc-700 transition-colors group-hover:bg-emerald-500 shadow-[0_0_0_1px_rgba(255,255,255,0.05)]"></div>
+                     <div className="relative z-10 w-[26px] h-[26px] rounded-full bg-[#F6F5F2] flex items-center justify-center shrink-0 mt-0.5">
+                        <div className="w-[8px] h-[8px] rounded-full bg-[#DCD9D2] transition-colors group-hover:bg-emerald-500 shadow-[0_0_0_1px_rgba(255,255,255,0.05)]"></div>
                      </div>
                      
                      {/* The Content */}
                      <div className="flex-1 flex flex-col pt-0.5">
                         <div className="flex items-center justify-between mb-1.5">
-                           <span className="text-[12px] font-bold tracking-wide text-zinc-300 flex items-center gap-2">
-                             <User className="w-3.5 h-3.5 text-zinc-500 group-hover:text-emerald-500 transition-colors" />
+                           <span className="text-[12px] font-bold tracking-wide text-[#33363C] flex items-center gap-2">
+                             <User className="w-3.5 h-3.5 text-[#4B5059] group-hover:text-emerald-500 transition-colors" />
                              Ninja #{String(action.id || Math.floor(Math.random()*9000)+1000).slice(-4)}
                            </span>
                            <span className={`text-[9px] font-bold tracking-widest px-1.5 py-0.5 rounded uppercase ${action.sentiment === 'Urgent' ? 'text-amber-500 bg-amber-500/10' : action.sentiment === 'Negative' ? 'text-red-500 bg-red-500/10' : 'text-emerald-500 bg-emerald-500/10'}`}>
                               {action.sentiment || 'Positive'}
                            </span>
                         </div>
-                        <h4 className="text-[14px] font-medium text-white leading-relaxed mb-1.5 pr-2 group-hover:text-emerald-50 transition-colors">{action.heading || action.headline || action.description || 'Civic Action Recorded'}</h4>
+                        <h4 className="text-[14px] font-medium text-[#16181D] leading-relaxed mb-1.5 pr-2 group-hover:text-emerald-50 transition-colors">{action.heading || action.headline || action.description || 'Civic Action Recorded'}</h4>
                         <div className="flex items-center justify-between mt-1">
-                          <span className="text-[10px] text-zinc-500 uppercase tracking-widest font-semibold">
+                          <span className="text-[10px] text-[#4B5059] uppercase tracking-widest font-semibold">
                             {action.category && action.category !== 'Other' ? `${action.category} • ` : ''}
                             {action.actionType || action.intent || 'General Audit'}
                           </span>
-                          <span className="text-[10px] text-zinc-600 font-medium">{action.date || 'Recently'}</span>
+                          <span className="text-[10px] text-[#4B5059] font-medium">{action.date || 'Recently'}</span>
                         </div>
                         {action.keyTags && action.keyTags.length > 0 && (
                           <div className="flex flex-wrap gap-1.5 mt-2">
                             {action.keyTags.map((tag, i) => (
-                              <div key={i} className="px-2 py-0.5 rounded text-[9px] font-bold tracking-wide bg-zinc-800/80 text-zinc-400 border border-zinc-700/50">
+                              <div key={i} className="px-2 py-0.5 rounded text-[9px] font-bold tracking-wide bg-[#F1EFEA] text-[#4B5059] border border-[#DCD9D2]/50">
                                 {tag}
                               </div>
                             ))}
@@ -535,180 +574,354 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -20 }}
             transition={{ duration: 0.2 }}
-            className="p-8 flex flex-col gap-6 h-full overflow-y-auto absolute inset-0 bg-[#0A0A0A]"
+            className="p-8 flex flex-col gap-6 h-full overflow-y-auto absolute inset-0 bg-[#F6F5F2]"
           >
-            {/* Header Area */}
-            <div className="flex flex-col gap-6">
-              {exploredRegion && (
-                <button 
-                  onClick={() => setExploredRegion(null)}
-                  className="flex items-center gap-2 text-xs font-medium text-emerald-500 hover:text-emerald-400 transition-colors w-max"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                  Back to Comparison
-                </button>
-              )}
-              <div>
-                <h2 className="text-xl font-medium text-white tracking-tight">
-                  {neighbourhoodLabel || 'This neighbourhood'}
-                  {exploredRegion && <span className="text-zinc-500 font-normal"> · {exploredRegion === 'A' ? 'Area A' : 'Area B'}</span>}
-                </h2>
-                <p className="text-sm text-zinc-400 mt-1">
-                  What’s in the map view you’re looking at right now
-                </p>
-              </div>
-
-              {/* Primary Action Button */}
-              <button 
-                onClick={() => setIsComparing(true)}
-                className="w-full h-10 rounded-lg bg-white text-black font-semibold text-sm hover:bg-zinc-200 active:scale-[0.98] transition-all shadow-sm"
-              >
-                Compare two areas
-              </button>
-              <p className="text-[11px] text-zinc-500 -mt-3 leading-relaxed">
-                Pick this area and another on the map — same metrics, side by side. Exit anytime.
-              </p>
-
-              {typeof onWardInfo === 'function' && (
-                <button
-                  type="button"
-                  onClick={onWardInfo}
-                  className="w-full min-h-[44px] rounded-lg border border-zinc-700 bg-transparent text-zinc-100 font-semibold text-sm hover:bg-zinc-800/60 active:scale-[0.98] transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-400"
-                >
-                  Ward info
-                </button>
-              )}
-
-              {/* Metric Card — Places / Issues only (Community hidden for now) */}
-              <div className="flex flex-col p-5 rounded-[16px] bg-[#121212] border border-[#27272a] shadow-lg">
-                <div className="flex items-center justify-between gap-4">
-                   <div className="flex flex-col relative group cursor-pointer flex-1" onClick={() => scrollToRef(assetsRef)} title={totalAssets.toLocaleString()}>
-                     <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 mb-1">Places</span>
-                     <span className="text-2xl font-bold text-white flex items-center gap-1 leading-none tracking-tight">
-                        {formatMetric(totalAssets)}
-                        <ChevronDown className="w-3.5 h-3.5 text-zinc-600 group-hover:text-white transition-colors" />
-                     </span>
-                   </div>
-
-                   <div className="w-px h-8 bg-[#27272a]"></div>
-
-                   <div className="flex flex-col relative group cursor-pointer flex-1" onClick={() => scrollToRef(challengesRef)} title={totalChallenges.toLocaleString()}>
-                     <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 mb-1">Issues</span>
-                     <span className="text-2xl font-bold text-white flex items-center gap-1 leading-none tracking-tight">
-                        {formatMetric(totalChallenges)}
-                        <ChevronDown className="w-3.5 h-3.5 text-zinc-600 group-hover:text-white transition-colors" />
-                     </span>
-                   </div>
-                </div>
-                
-                <div className="mt-5 pt-4 border-t border-[#27272a] flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                     <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${totalChallenges === 0 ? 'bg-emerald-500' : 'bg-amber-500'}`}></div>
-                     <span className={`text-[11px] font-medium tracking-wide truncate ${totalChallenges === 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
-                       {totalChallenges === 0 ? 'Looks calm in this view' : 'Some issues need attention'}
-                     </span>
-                  </div>
-                  <span className="text-[10px] text-zinc-600 font-bold tracking-widest uppercase shrink-0" title="City rankings coming soon">
-                    Rankings · Soon
-                  </span>
-                </div>
-              </div>
-
-            </div>
-
-            <div className="w-full h-px bg-zinc-800/50" />
-
-            {/* Zone: Places */}
-            <div className="flex flex-col gap-3 scroll-mt-6" ref={assetsRef}>
-              <div className="flex flex-col gap-0.5">
-                <h3 className="text-xs font-semibold text-zinc-400">Places in this view</h3>
-                <p className="text-[11px] text-zinc-600">Tap a type to open a list — skips hunting clusters on the map.</p>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                {sortedAssets.length === 0 ? (
-                   <div className="col-span-2 p-4 rounded-xl border border-zinc-800 border-dashed flex items-center justify-center">
-                     <p className="text-xs text-zinc-500">No places in this view yet.</p>
-                   </div>
-                ) : (
-                  sortedAssets.map(([type, count], index) => {
-                    const config = ISSUE_CONFIG[type] || ISSUE_CONFIG['Public Infra'] || { icon: Target, color: '#71717a' };
-                    const IconComp = config.icon;
+            {/* Focus mode hides navigate chrome; otherwise India / city jump */}
+            {!selectedWard && (
+              <>
+                <div className="flex flex-col gap-5">
+                  {exploredRegion && (
+                    <button
+                      onClick={() => setExploredRegion(null)}
+                      className="flex items-center gap-2 text-xs font-medium text-emerald-500 hover:text-emerald-400 transition-colors w-max"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                      Back to Comparison
+                    </button>
+                  )}
+                  {(() => {
+                    const isOverview =
+                      (selectedCity && selectedCity.name === 'India') ||
+                      (Number.isFinite(mapZoom) && mapZoom <= OVERVIEW_ZOOM_MAX);
+                    const title = isOverview
+                      ? 'India overview'
+                      : (neighbourhoodLabel || selectedCity?.name || 'This neighbourhood');
+                    const subtitle = isOverview
+                      ? 'Datasets across the country — locate yourself or pick a city to go local'
+                      : 'What’s in the map view you’re looking at right now';
                     return (
-                      <motion.button
-                        type="button"
-                        initial={{ opacity: 0, y: 5 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: index * 0.1 }}
-                        key={type}
-                        onClick={() => openTypeList(type)}
-                        className="flex flex-col gap-2 p-3 rounded-xl bg-zinc-900/30 border border-zinc-800/80 hover:border-zinc-600 hover:bg-zinc-900/50 transition-colors text-left"
-                      >
-                        <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-md bg-zinc-800/50 flex items-center justify-center">
-                            <IconComp className="w-3.5 h-3.5 text-zinc-400" />
-                          </div>
-                          <span className="text-xs font-medium text-zinc-300 truncate flex-1">{type}</span>
-                          <ChevronRight className="w-3.5 h-3.5 text-zinc-600 shrink-0" />
-                        </div>
-                        <span className="text-xl font-semibold text-zinc-100">{count.toLocaleString()}</span>
-                      </motion.button>
+                      <div>
+                        <h2 className="text-xl font-medium text-[#16181D] tracking-tight">
+                          {title}
+                          {exploredRegion && <span className="text-[#4B5059] font-normal"> · {exploredRegion === 'A' ? 'Area A' : 'Area B'}</span>}
+                        </h2>
+                        <p className="text-sm text-[#4B5059] mt-1 leading-relaxed">{subtitle}</p>
+                      </div>
                     );
-                  })
-                )}
-              </div>
-            </div>
+                  })()}
 
-            {/* Zone: Issues */}
-            <div className="flex flex-col gap-3 pb-8 scroll-mt-6" ref={challengesRef}>
-              <div className="flex flex-col gap-0.5">
-                <h3 className="text-xs font-semibold text-zinc-400">Issues in this view</h3>
-                <p className="text-[11px] text-zinc-600">Tap a type for a list in this map view.</p>
-              </div>
-              
-              <div className="flex flex-col gap-2">
-                {sortedChallenges.length === 0 ? (
-                   <div className="w-full p-4 rounded-xl border border-zinc-800 border-dashed flex items-center justify-center">
-                     <p className="text-xs text-zinc-500">No issues called out in this view.</p>
-                   </div>
-                ) : (
-                  sortedChallenges.map(([type, count], index) => {
-                    const config = ISSUE_CONFIG[type] || ISSUE_CONFIG['Public Infra'] || { icon: Target, color: '#71717a' };
-                    const IconComp = config.icon;
-                    const percentage = Math.min(100, (count / Math.max(1, totalChallenges)) * 100);
-                    
+                  {(typeof onLocateMe === 'function' || (focusCities && focusCities.length > 0)) && (
+                    <div className="flex flex-col gap-2.5">
+                      {typeof onLocateMe === 'function' && (
+                        <button
+                          type="button"
+                          onClick={onLocateMe}
+                          disabled={locateBusy}
+                          className="w-full min-h-[44px] rounded-lg bg-[#C2410C] text-white font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#9A3412] active:scale-[0.98] transition-all disabled:opacity-60 shadow-sm"
+                        >
+                          {locateBusy ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Navigation className="w-4 h-4" />
+                          )}
+                          {locateBusy ? 'Finding you…' : 'Use my location'}
+                        </button>
+                      )}
+                      {focusCities.length > 0 && (
+                        <div className="flex flex-col gap-1.5">
+                          <span className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059]">Cities with coverage</span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {typeof onShowIndia === 'function' && (
+                              <button
+                                type="button"
+                                onClick={onShowIndia}
+                                className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                                  selectedCity?.name === 'India'
+                                    ? 'bg-[#16181D] text-white border-[#16181D]'
+                                    : 'bg-white text-[#33363C] border-[#DCD9D2] hover:border-[#9C978D]'
+                                }`}
+                              >
+                                India
+                              </button>
+                            )}
+                            {focusCities.map((city) => {
+                              const active = selectedCity?.name === city.name;
+                              return (
+                                <button
+                                  type="button"
+                                  key={city.name}
+                                  onClick={() => onCitySelect?.(city)}
+                                  className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                                    active
+                                      ? 'bg-[#16181D] text-white border-[#16181D]'
+                                      : 'bg-white text-[#33363C] border-[#DCD9D2] hover:border-[#9C978D]'
+                                  }`}
+                                >
+                                  {city.name}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {(() => {
+                    const isOverview =
+                      (selectedCity && selectedCity.name === 'India') ||
+                      (Number.isFinite(mapZoom) && mapZoom <= OVERVIEW_ZOOM_MAX);
                     return (
-                      <button
-                        type="button"
-                        key={type}
-                        onClick={() => openTypeList(type)}
-                        className="flex flex-col gap-3 p-3.5 rounded-xl bg-zinc-900/30 border border-zinc-800/80 w-full hover:border-zinc-600 hover:bg-zinc-900/50 transition-colors text-left"
-                      >
-                        <div className="flex items-center justify-between w-full">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-8 h-8 rounded-full bg-red-500/10 flex items-center justify-center shrink-0">
-                              <IconComp className="w-4 h-4 text-red-400" />
+                      <div className="flex flex-col gap-2">
+                        {typeof onOpenActiveCitizens === 'function' && (
+                          <button
+                            type="button"
+                            onClick={onOpenActiveCitizens}
+                            className="w-full min-h-[44px] rounded-lg border border-[#DCD9D2] bg-white text-[#16181D] font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#F1EFEA] active:scale-[0.98] transition-all"
+                          >
+                            <Users className="w-4 h-4 text-emerald-600" />
+                            Active citizens
+                            <span className="text-[11px] font-bold text-[#4B5059] tabular-nums">
+                              {activeCitizensLoading ? '…' : activeCitizensTotal > 0 ? activeCitizensTotal.toLocaleString('en-IN') : '0'}
+                            </span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => (typeof onStartCompare === 'function' ? onStartCompare() : setIsComparing(true))}
+                          className="w-full min-h-[44px] rounded-lg border border-[#DCD9D2] bg-white text-[#16181D] font-semibold text-sm hover:bg-[#F1EFEA] active:scale-[0.98] transition-all"
+                        >
+                          Compare wards
+                        </button>
+                        {!isOverview && typeof onWardInfo === 'function' && (
+                          <button
+                            type="button"
+                            onClick={onWardInfo}
+                            className="w-full min-h-[44px] rounded-lg border border-[#DCD9D2] bg-transparent text-[#16181D] font-semibold text-sm hover:bg-[#F1EFEA] active:scale-[0.98] transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9C978D]"
+                          >
+                            Ward info
+                          </button>
+                        )}
+                        {!isOverview && (
+                          <p className="text-[11px] text-[#4B5059] leading-relaxed">
+                            Zoom in to a street to see what people found there.
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+                <div className="w-full h-px bg-[#E8E5DE]" />
+              </>
+            )}
+
+            {/* Boundary focus OR s1d-style in-this-view list */}
+            {selectedWard ? (
+              <div className="flex flex-col gap-4 pb-8 scroll-mt-6" ref={assetsRef}>
+                {(() => {
+                  const p = selectedWard.props || {};
+                  const isAc = selectedWard.kind === 'assembly';
+                  const title = isAc
+                    ? (p.ac_name || 'Constituency')
+                    : (p.locality_label
+                      || p.ward_name_official
+                      || (p.ward_no != null ? `Ward ${p.ward_no}` : 'Selected ward'));
+                  const localities = (() => {
+                    let raw = p.localities;
+                    if (typeof raw === 'string') {
+                      try { raw = JSON.parse(raw); } catch (_) {
+                        return raw.split(/[;|]/).map((s) => s.trim()).filter(Boolean);
+                      }
+                    }
+                    return Array.isArray(raw) ? raw.filter(Boolean) : [];
+                  })();
+                  const detailRows = isAc
+                    ? [
+                        p.state && ['State', p.state],
+                        p.ac_no != null && ['AC no.', String(p.ac_no)],
+                        p.pc_name && ['Lok Sabha', p.pc_name],
+                        p.mla && ['MLA', [p.mla, p.mla_party].filter(Boolean).join(' · ')],
+                        p.mla_election && ['Election', p.mla_election],
+                      ].filter(Boolean)
+                    : [
+                        (p.city || p.state) && ['Place', [p.city, p.state].filter(Boolean).join(', ')],
+                        p.ward_no != null && ['Ward no.', String(p.ward_no)],
+                        p.ward_name_official && p.locality_label && p.ward_name_official !== p.locality_label
+                          && ['Official name', p.ward_name_official],
+                        p.ac_name && ['Assembly', p.ac_no != null ? `${p.ac_name} (${p.ac_no})` : p.ac_name],
+                        (p.zone || p.corporation) && ['Zone', [p.zone, p.corporation].filter(Boolean).join(' · ')],
+                        p.km2 != null && p.km2 !== '' && ['Area', `${Number(p.km2).toLocaleString('en-IN')} km²`],
+                        p.pop2011 != null && p.pop2011 !== '' && ['Population (2011)', Number(p.pop2011).toLocaleString('en-IN')],
+                        p.body_type && ['Body', p.body_type],
+                      ].filter(Boolean);
+                  const countsLabel = isAc ? 'In this constituency' : 'In this ward';
+                  const countsBlurb = (selectedWard.total || 0) > 0
+                    ? `${Number(selectedWard.total).toLocaleString('en-IN')} records nearby (approx — map area around this boundary).`
+                    : 'No records in the approximate area yet.';
+
+                  return (
+                    <>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-[#C2410C] mb-1">
+                            {isAc ? 'Assembly' : 'Ward'}
+                          </p>
+                          <h2 className="text-xl font-medium text-[#16181D] tracking-tight leading-snug">
+                            {title}
+                          </h2>
+                          {p.near && !isAc && (
+                            <p className="text-[11px] text-[#4B5059] mt-1">Near {p.near}</p>
+                          )}
+                        </div>
+                        {typeof onClearSelectedWard === 'function' && (
+                          <button
+                            type="button"
+                            onClick={onClearSelectedWard}
+                            className="shrink-0 text-xs font-semibold text-[#4B5059] hover:text-[#16181D] px-2 py-1"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+
+                      {detailRows.length > 0 && (
+                        <dl className="flex flex-col gap-2">
+                          {detailRows.map(([label, value]) => (
+                            <div key={label} className="flex gap-3 text-sm">
+                              <dt className="w-28 shrink-0 text-[#4B5059]">{label}</dt>
+                              <dd className="text-[#16181D] font-medium min-w-0 break-words">{value}</dd>
                             </div>
-                            <span className="text-sm font-medium text-zinc-200 truncate">{type}</span>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-base font-semibold text-zinc-100">{count.toLocaleString()}</span>
-                            <ChevronRight className="w-4 h-4 text-zinc-600" />
-                          </div>
+                          ))}
+                        </dl>
+                      )}
+
+                      {localities.length > 0 && (
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059] mb-1.5">Localities</p>
+                          <p className="text-sm text-[#33363C] leading-relaxed">
+                            {localities.slice(0, 8).join(' · ')}
+                            {localities.length > 8 ? ` · +${localities.length - 8} more` : ''}
+                          </p>
                         </div>
-                        <div className="w-full h-1.5 bg-zinc-800/50 rounded-full overflow-hidden">
-                          <motion.div 
-                            initial={{ width: 0 }}
-                            animate={{ width: `${percentage}%` }}
-                            transition={{ duration: 0.8, delay: index * 0.1, ease: "easeOut" }}
-                            className="h-full bg-red-500/80 rounded-full"
-                          />
+                      )}
+
+                      {selectedWard.loading ? (
+                        <div className="flex items-center justify-center py-8">
+                          <Loader2 className="w-5 h-5 animate-spin text-[#4B5059]" />
                         </div>
-                      </button>
-                    );
-                  })
+                      ) : (
+                        <>
+                          <div className="w-full h-px bg-[#E8E5DE]" />
+                          <div className="flex flex-col gap-1">
+                            <h3 className="text-sm font-semibold text-[#16181D]">{countsLabel}</h3>
+                            <p className="text-sm text-[#4B5059]">{countsBlurb}</p>
+                          </div>
+                          <div className="flex flex-col" ref={challengesRef}>
+                            {Object.entries(selectedWard.typeCounts || {})
+                              .sort((a, b) => b[1] - a[1])
+                              .map(([type, count], index) => {
+                                const config = ISSUE_CONFIG[type] || ISSUE_CONFIG['Public Infra'] || { icon: Target, color: '#71717a' };
+                                const IconComp = config.icon;
+                                const label = citizenTypeLabel(type, ISSUE_CONFIG);
+                                return (
+                                  <div
+                                    key={type}
+                                    className={`w-full flex items-center gap-3 py-3 ${
+                                      index > 0 ? 'border-t border-[#E8E5DE]' : ''
+                                    }`}
+                                  >
+                                    <div className="w-8 h-8 rounded-lg bg-[#F1EFEA] flex items-center justify-center shrink-0">
+                                      <IconComp className="w-4 h-4 text-[#4B5059]" />
+                                    </div>
+                                    <span className="text-sm font-medium text-[#16181D] truncate flex-1">{label}</span>
+                                    <span className="text-sm font-semibold text-[#16181D] tabular-nums shrink-0">
+                                      {count.toLocaleString('en-IN')}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                          </div>
+                        </>
+                      )}
+
+                      <div className="flex flex-col gap-2 pt-1">
+                        {!isAc && typeof onOpenWardNukkad === 'function' && (
+                          <button
+                            type="button"
+                            onClick={onOpenWardNukkad}
+                            className="w-full min-h-[44px] rounded-lg border border-[#DCD9D2] bg-white text-[#16181D] font-semibold text-sm hover:bg-[#F1EFEA] active:scale-[0.98] transition-all"
+                          >
+                            More ward info on Nukkad
+                          </button>
+                        )}
+                        {isAc && p.mla_affidavit && (
+                          <a
+                            href={p.mla_affidavit}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full min-h-[44px] rounded-lg border border-[#DCD9D2] bg-white text-[#16181D] font-semibold text-sm hover:bg-[#F1EFEA] active:scale-[0.98] transition-all flex items-center justify-center"
+                          >
+                            MLA affidavit
+                          </a>
+                        )}
+                        <p className="text-[10px] text-[#9C978D] leading-relaxed">
+                          Counts use the boundary’s map box (approx). Exact polygon filter needs a later server endpoint.
+                        </p>
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-3 pb-8 scroll-mt-6" ref={assetsRef}>
+                <div className="flex flex-col gap-1">
+                  <h3 className="text-sm font-semibold text-[#16181D]">In this part of the map</h3>
+                  <p className="text-sm text-[#4B5059]">
+                    {viewRecordsTotal > 0
+                      ? `${viewRecordsTotal.toLocaleString('en-IN')} records in this part of the map.`
+                      : 'No records in this part of the map yet.'}
+                  </p>
+                </div>
+
+                <div className="flex flex-col" ref={challengesRef}>
+                  {viewTypeRows.length === 0 ? (
+                    <div className="w-full p-4 rounded-xl border border-[#DCD9D2] border-dashed flex items-center justify-center">
+                      <p className="text-xs text-[#4B5059]">Pan, zoom, or pick a city — then check again.</p>
+                    </div>
+                  ) : (
+                    viewTypeRows.map(([type, count], index) => {
+                      const config = ISSUE_CONFIG[type] || ISSUE_CONFIG['Public Infra'] || { icon: Target, color: '#71717a' };
+                      const IconComp = config.icon;
+                      const label = citizenTypeLabel(type, ISSUE_CONFIG);
+                      return (
+                        <button
+                          type="button"
+                          key={type}
+                          onClick={() => openTypeList(type)}
+                          className={`w-full flex items-center gap-3 py-3 text-left hover:bg-[#F1EFEA]/80 transition-colors ${
+                            index > 0 ? 'border-t border-[#E8E5DE]' : ''
+                          }`}
+                        >
+                          <div className="w-8 h-8 rounded-lg bg-[#F1EFEA] flex items-center justify-center shrink-0">
+                            <IconComp className="w-4 h-4 text-[#4B5059]" />
+                          </div>
+                          <span className="text-sm font-medium text-[#16181D] truncate flex-1">{label}</span>
+                          <span className="text-sm font-semibold text-[#16181D] tabular-nums shrink-0">
+                            {count.toLocaleString('en-IN')}
+                          </span>
+                          <ChevronRight className="w-4 h-4 text-[#9C978D] shrink-0" />
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+                {(sortedAssets.length > 0 || sortedChallenges.length > 0) && (
+                  <p className="text-[10px] text-[#9C978D] leading-relaxed">
+                    Tap a row for a list in this view. With Boundaries on, tap a ward or constituency for details.
+                  </p>
                 )}
               </div>
-            </div>
+            )}
 
           </motion.div>
         ) : (
@@ -724,17 +937,17 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
             <div className="flex flex-col gap-6">
               <button 
                 onClick={() => setShowLeaderboard(false)}
-                className="flex items-center gap-2 text-xs font-medium text-zinc-500 hover:text-white transition-colors w-max"
+                className="flex items-center gap-2 text-xs font-medium text-[#4B5059] hover:text-[#16181D] transition-colors w-max"
               >
                 <ArrowLeft className="w-4 h-4" />
                 Back to Dashboard
               </button>
               
               <div>
-                <h2 className="text-xl font-medium text-white tracking-tight mb-1">
+                <h2 className="text-xl font-medium text-[#16181D] tracking-tight mb-1">
                   City Grid Rankings
                 </h2>
-                <p className="text-sm text-zinc-400">
+                <p className="text-sm text-[#4B5059]">
                   Sector-level civic performance scores.
                 </p>
               </div>
@@ -742,18 +955,18 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
 
             {/* In Development Placeholder */}
             <div className="flex-1 flex flex-col items-center justify-center gap-6 pb-12">
-              <div className="w-16 h-16 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center">
-                <Target className="w-7 h-7 text-zinc-600" />
+              <div className="w-16 h-16 rounded-2xl bg-[#F1EFEA] border border-[#DCD9D2] flex items-center justify-center">
+                <Target className="w-7 h-7 text-[#4B5059]" />
               </div>
               <div className="text-center">
-                <p className="text-sm font-semibold text-zinc-300 mb-2">Rankings In Development</p>
-                <p className="text-xs text-zinc-500 max-w-[220px] leading-relaxed">
+                <p className="text-sm font-semibold text-[#33363C] mb-2">Rankings In Development</p>
+                <p className="text-xs text-[#4B5059] max-w-[220px] leading-relaxed">
                   City-wide civic performance ranking engine is being calibrated against real sensor telemetry.
                 </p>
               </div>
-              <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-zinc-900 border border-zinc-800">
+              <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#F1EFEA] border border-[#DCD9D2]">
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                <span className="text-[10px] font-bold tracking-widest text-zinc-500 uppercase">Calibrating</span>
+                <span className="text-[10px] font-bold tracking-widest text-[#4B5059] uppercase">Calibrating</span>
               </div>
             </div>
 

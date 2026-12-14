@@ -108,11 +108,11 @@ function CompareAreaSearch({ region, panToRegion, mapCenter }) {
           onFocus={() => { setIsFocused(true); if (results.length > 0) setShowDropdown(true); }}
           onBlur={() => { setIsFocused(false); setTimeout(() => setShowDropdown(false), 200); }}
           placeholder={`Search Area ${region}…`}
-          className="w-full min-h-[44px] rounded-xl bg-black/40 border border-zinc-700 pl-10 pr-10 text-base text-white outline-none focus:border-zinc-500 placeholder:text-zinc-500"
+          className="w-full min-h-[44px] rounded-xl bg-[#F6F5F2]/40 border border-[#DCD9D2] pl-10 pr-10 text-base text-[#16181D] outline-none focus:border-[#9C978D] placeholder:text-[#4B5059]"
           style={{ fontSize: 16 }}
         />
         {isSearching && (
-          <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 animate-spin" strokeWidth={3} />
+          <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#4B5059] animate-spin" strokeWidth={3} />
         )}
       </div>
       <AnimatePresence>
@@ -121,7 +121,7 @@ function CompareAreaSearch({ region, panToRegion, mapCenter }) {
             initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 4 }}
-            className="absolute left-0 right-0 bottom-full mb-2 bg-[#121212] border border-zinc-700 rounded-xl shadow-2xl overflow-hidden max-h-40 overflow-y-auto z-[50]"
+            className="absolute left-0 right-0 bottom-full mb-2 bg-white border border-[#DCD9D2] rounded-xl shadow-2xl overflow-hidden max-h-40 overflow-y-auto z-[50]"
           >
             {results.map((res, idx) => (
               <button
@@ -131,10 +131,10 @@ function CompareAreaSearch({ region, panToRegion, mapCenter }) {
                   e.preventDefault();
                   handleSelect(res);
                 }}
-                className="w-full text-left px-3 py-2.5 hover:bg-zinc-800/60 border-b border-zinc-800/50 last:border-0"
+                className="w-full text-left px-3 py-2.5 hover:bg-[#F1EFEA] border-b border-[#E8E5DE] last:border-0"
               >
-                <span className="block text-sm font-medium text-zinc-200 truncate">{res.display_name.split(',')[0]}</span>
-                <span className="block text-[11px] text-zinc-500 truncate">{res.display_name.split(',').slice(1).join(',')}</span>
+                <span className="block text-sm font-medium text-[#16181D] truncate">{res.display_name.split(',')[0]}</span>
+                <span className="block text-[11px] text-[#4B5059] truncate">{res.display_name.split(',').slice(1).join(',')}</span>
               </button>
             ))}
           </motion.div>
@@ -172,21 +172,21 @@ export default function CompareMobileSheet({
         <button
           type="button"
           onClick={() => setMode('half')}
-          className="pointer-events-auto flex-1 flex items-center justify-between gap-3 rounded-2xl border border-zinc-600 bg-[#0A0A0A]/95 backdrop-blur-md shadow-2xl px-4 min-h-[48px] active:scale-[0.99] transition-transform"
+          className="pointer-events-auto flex-1 flex items-center justify-between gap-3 rounded-2xl border border-[#9C978D] bg-[#F6F5F2]/95 backdrop-blur-md shadow-2xl px-4 min-h-[48px] active:scale-[0.99] transition-transform"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <Columns2 className="w-4 h-4 text-zinc-300 shrink-0" />
-            <span className="text-sm font-semibold text-white truncate">Compare</span>
+            <Columns2 className="w-4 h-4 text-[#33363C] shrink-0" />
+            <span className="text-sm font-semibold text-[#16181D] truncate">Compare</span>
             <span className={`text-[11px] font-bold ${activeViewport === 'A' ? 'text-blue-400' : 'text-purple-400'}`}>
               · Area {activeViewport}
             </span>
           </div>
-          <ChevronUp className="w-4 h-4 text-zinc-400 shrink-0" />
+          <ChevronUp className="w-4 h-4 text-[#4B5059] shrink-0" />
         </button>
         <button
           type="button"
           onClick={onExit}
-          className="pointer-events-auto shrink-0 min-h-[48px] px-3 rounded-2xl border border-zinc-600 bg-[#0A0A0A]/95 text-[11px] font-semibold text-zinc-300 hover:text-white"
+          className="pointer-events-auto shrink-0 min-h-[48px] px-3 rounded-2xl border border-[#9C978D] bg-[#F6F5F2]/95 text-[11px] font-semibold text-[#33363C] hover:text-[#16181D]"
         >
           Done
         </button>
@@ -200,22 +200,22 @@ export default function CompareMobileSheet({
       animate={{ y: 0, opacity: 1 }}
       className={`${aboveNav} pointer-events-none`}
     >
-      <div className="pointer-events-auto mx-0 rounded-t-3xl border border-zinc-700 bg-[#121212]/98 backdrop-blur-md shadow-[0_-12px_40px_rgba(0,0,0,0.55)] max-h-[min(52dvh,440px)] flex flex-col overflow-hidden">
+      <div className="pointer-events-auto mx-0 rounded-t-3xl border border-[#DCD9D2] bg-white/98 backdrop-blur-md shadow-[0_-12px_40px_rgba(0,0,0,0.55)] max-h-[min(52dvh,440px)] flex flex-col overflow-hidden">
         <div className="flex justify-center pt-2 pb-1 shrink-0">
           <button
             type="button"
             aria-label="Collapse compare sheet"
             onClick={() => setMode('handle')}
-            className="w-10 h-1 rounded-full bg-zinc-600"
+            className="w-10 h-1 rounded-full bg-[#9C978D]"
           />
         </div>
 
         <div className="px-4 pb-2 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <Columns2 className="w-4 h-4 text-zinc-400 shrink-0" />
+            <Columns2 className="w-4 h-4 text-[#4B5059] shrink-0" />
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-white leading-tight">Compare two areas</p>
-              <p className="text-[10px] text-zinc-500 truncate">
+              <p className="text-sm font-semibold text-[#16181D] leading-tight">Compare two areas</p>
+              <p className="text-[10px] text-[#4B5059] truncate">
                 {loading ? 'Updating scores…' : 'Search a locality or pan the map'}
               </p>
             </div>
@@ -224,19 +224,19 @@ export default function CompareMobileSheet({
             type="button"
             onClick={() => setMode('handle')}
             aria-label="Minimize compare"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-zinc-800"
+            className="w-9 h-9 rounded-full flex items-center justify-center text-[#4B5059] hover:text-[#16181D] hover:bg-[#F1EFEA]"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="px-4 pb-2 flex items-center gap-2 shrink-0">
-          <div className="flex flex-1 items-center rounded-full border border-zinc-700 bg-black/50 p-1">
+          <div className="flex flex-1 items-center rounded-full border border-[#DCD9D2] bg-[#16181D]/25 p-1">
             <button
               type="button"
               onClick={() => onSelectViewport?.('A')}
               className={`flex-1 px-3 py-2 rounded-full text-[12px] font-bold transition-colors ${
-                activeViewport === 'A' ? 'bg-blue-500 text-white' : 'text-zinc-400'
+                activeViewport === 'A' ? 'bg-blue-500 text-[#16181D]' : 'text-[#4B5059]'
               }`}
             >
               Area A
@@ -245,7 +245,7 @@ export default function CompareMobileSheet({
               type="button"
               onClick={() => onSelectViewport?.('B')}
               className={`flex-1 px-3 py-2 rounded-full text-[12px] font-bold transition-colors ${
-                activeViewport === 'B' ? 'bg-purple-500 text-white' : 'text-zinc-400'
+                activeViewport === 'B' ? 'bg-purple-500 text-[#16181D]' : 'text-[#4B5059]'
               }`}
             >
               Area B
@@ -270,10 +270,10 @@ export default function CompareMobileSheet({
               return (
                 <div
                   key={key}
-                  className="flex items-center gap-3 rounded-xl bg-zinc-900/70 border border-zinc-800 px-3 py-2.5"
+                  className="flex items-center gap-3 rounded-xl bg-[#F1EFEA] border border-[#DCD9D2] px-3 py-2.5"
                 >
-                  <Icon className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                  <span className="text-[11px] font-medium text-zinc-300 flex-1 truncate">{label}</span>
+                  <Icon className="w-3.5 h-3.5 text-[#4B5059] shrink-0" />
+                  <span className="text-[11px] font-medium text-[#33363C] flex-1 truncate">{label}</span>
                   <span className="text-sm font-mono font-semibold text-blue-400 w-10 text-right tabular-nums">
                     {a == null ? '—' : fmt(a)}
                   </span>
@@ -286,19 +286,19 @@ export default function CompareMobileSheet({
           </div>
         </div>
 
-        <div className="shrink-0 px-4 py-3 border-t border-zinc-800 flex flex-col gap-2 bg-[#121212]">
+        <div className="shrink-0 px-4 py-3 border-t border-[#DCD9D2] flex flex-col gap-2 bg-white">
           <div className="flex gap-2">
             <button
               type="button"
               onClick={() => setMode('handle')}
-              className="min-h-[44px] px-3 rounded-xl border border-zinc-700 text-xs font-semibold text-zinc-300 hover:bg-zinc-800"
+              className="min-h-[44px] px-3 rounded-xl border border-[#DCD9D2] text-xs font-semibold text-[#33363C] hover:bg-[#F1EFEA]"
             >
               Minimize
             </button>
             <button
               type="button"
               onClick={onOpenFullScorecard}
-              className="flex-1 min-h-[44px] rounded-xl bg-white text-zinc-900 text-sm font-bold hover:bg-zinc-200"
+              className="flex-1 min-h-[44px] rounded-xl bg-[#16181D] text-white text-sm font-bold hover:bg-[#2a2d33]"
             >
               Full scorecard
             </button>
@@ -306,7 +306,7 @@ export default function CompareMobileSheet({
           <button
             type="button"
             onClick={onExit}
-            className="w-full min-h-[40px] rounded-xl text-xs font-semibold text-zinc-400 hover:text-white hover:bg-zinc-800/80"
+            className="w-full min-h-[40px] rounded-xl text-xs font-semibold text-[#4B5059] hover:text-[#16181D] hover:bg-[#F1EFEA]/80"
           >
             Done comparing
           </button>

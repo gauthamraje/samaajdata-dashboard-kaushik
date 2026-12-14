@@ -1,8 +1,10 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import {
-  ArrowLeft, Activity, School, Hospital, AlertTriangle, Lightbulb, MapPin
+  ArrowLeft, Activity, School, Hospital, AlertTriangle, Lightbulb, MapPin,
+  Navigation, Loader2, X,
 } from 'lucide-react';
+import { wardDisplayName } from '../geo/boundaries';
 
 const fmt = (n) => {
   if (n === null || n === undefined) return '—';
@@ -10,7 +12,7 @@ const fmt = (n) => {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
   if (n >= 10_000) return `${Math.round(n / 1_000)}K`;
   if (typeof n === 'number' && !Number.isInteger(n)) return n.toFixed(2);
-  return Number(n).toLocaleString();
+  return Number(n).toLocaleString('en-IN');
 };
 
 const metricValue = (m) => {
@@ -30,15 +32,15 @@ const MetricRow = ({ label, valueA, valueB, icon: Icon }) => {
   return (
     <div className="flex flex-col gap-1.5 w-full">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-mono text-zinc-300 w-14 text-left">{aMissing ? '—' : fmt(numA)}</span>
+        <span className="text-xs font-mono text-[#33363C] w-14 text-left">{aMissing ? '—' : fmt(numA)}</span>
         <div className="flex items-center gap-1.5 min-w-0">
-          {Icon && <Icon className="w-3 h-3 text-zinc-500 shrink-0" />}
-          <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest text-center truncate">{label}</span>
+          {Icon && <Icon className="w-3 h-3 text-[#4B5059] shrink-0" />}
+          <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest text-center truncate">{label}</span>
         </div>
-        <span className="text-xs font-mono text-zinc-300 w-14 text-right">{bMissing ? '—' : fmt(numB)}</span>
+        <span className="text-xs font-mono text-[#33363C] w-14 text-right">{bMissing ? '—' : fmt(numB)}</span>
       </div>
       <div className="flex items-center gap-1 w-full h-1.5">
-        <div className="flex-1 h-full bg-zinc-900 rounded-l-full overflow-hidden flex justify-end">
+        <div className="flex-1 h-full bg-[#F1EFEA] rounded-l-full overflow-hidden flex justify-end">
           <motion.div
             initial={{ width: 0 }}
             animate={{ width: `${pA}%` }}
@@ -46,8 +48,8 @@ const MetricRow = ({ label, valueA, valueB, icon: Icon }) => {
             className="h-full bg-blue-500 rounded-l-full"
           />
         </div>
-        <div className="w-px h-3 bg-zinc-700 shrink-0" />
-        <div className="flex-1 h-full bg-zinc-900 rounded-r-full overflow-hidden">
+        <div className="w-px h-3 bg-[#DCD9D2] shrink-0" />
+        <div className="flex-1 h-full bg-[#F1EFEA] rounded-r-full overflow-hidden">
           <motion.div
             initial={{ width: 0 }}
             animate={{ width: `${pB}%` }}
@@ -71,6 +73,66 @@ const emptyMetrics = {
   },
 };
 
+function WardSlotCard({ slot, ward, onClear, onOpenNukkad, colorClass }) {
+  const p = ward?.props || {};
+  const name = ward ? wardDisplayName(p) : null;
+  return (
+    <div className={`rounded-xl border border-[#DCD9D2] bg-white p-4 flex flex-col gap-2 min-h-[7.5rem]`}>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <div className={`w-2.5 h-2.5 rounded-full ${colorClass}`} />
+          <span className="text-[10px] font-bold text-[#4B5059] tracking-widest uppercase">Ward {slot}</span>
+        </div>
+        {ward && typeof onClear === 'function' && (
+          <button
+            type="button"
+            onClick={onClear}
+            className="text-[11px] font-semibold text-[#4B5059] hover:text-[#16181D] inline-flex items-center gap-0.5"
+          >
+            <X className="w-3 h-3" /> Clear
+          </button>
+        )}
+      </div>
+      {ward ? (
+        <>
+          <p className="text-sm font-semibold text-[#16181D] leading-snug">{name}</p>
+          <p className="text-[11px] text-[#4B5059] leading-relaxed">
+            {[p.city, p.ac_name, p.zone].filter(Boolean).join(' · ')}
+          </p>
+          {p.km2 != null && p.km2 !== '' && (
+            <p className="text-[11px] text-[#4B5059]">{Number(p.km2).toLocaleString('en-IN')} km²
+              {p.pop2011 != null && p.pop2011 !== '' ? ` · pop ${Number(p.pop2011).toLocaleString('en-IN')}` : ''}
+            </p>
+          )}
+          {ward.loading && (
+            <span className="text-[11px] text-[#4B5059] inline-flex items-center gap-1.5">
+              <Loader2 className="w-3 h-3 animate-spin" /> Loading counts…
+            </span>
+          )}
+          {!ward.loading && (
+            <p className="text-[11px] text-[#33363C] font-medium">
+              {fmt(ward.total || 0)} records nearby (approx)
+            </p>
+          )}
+          {typeof onOpenNukkad === 'function' && (
+            <button
+              type="button"
+              onClick={onOpenNukkad}
+              className="mt-1 text-left text-[11px] font-semibold text-[#C2410C] hover:underline"
+            >
+              More on Nukkad
+            </button>
+          )}
+        </>
+      ) : (
+        <p className="text-sm text-[#4B5059] leading-relaxed">
+          {slot === 'A' ? 'Tap a ward on the map, or use your location.' : 'Tap a second ward to compare.'}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function AreaComparison({
   regionAData,
   regionBData,
@@ -78,7 +140,17 @@ export default function AreaComparison({
   SearchInputB,
   setIsComparing,
   onBackToMaps,
+  compareMode = 'wards',
+  onCompareModeChange,
+  compareWardA = null,
+  compareWardB = null,
+  onClearCompareWard,
+  onLocateCompareWard,
+  locateCompareBusy = false,
+  locateCompareError = '',
+  onOpenWardNukkad,
 }) {
+  const isWards = compareMode === 'wards';
   const cmA = regionAData?.compareMetrics || emptyMetrics;
   const cmB = regionBData?.compareMetrics || emptyMetrics;
   const mA = cmA.metrics || emptyMetrics.metrics;
@@ -86,7 +158,7 @@ export default function AreaComparison({
 
   const loading = Boolean(regionAData?.compareLoading || regionBData?.compareLoading);
 
-  const rows = [
+  const areaRows = [
     { key: 'schools', label: 'Schools (Operational)', icon: School, a: metricValue(mA.schools_operational), b: metricValue(mB.schools_operational) },
     { key: 'phcs', label: 'Primary Health Centres', icon: Hospital, a: metricValue(mA.phcs), b: metricValue(mB.phcs) },
     { key: 'potholes', label: 'Potholes', icon: AlertTriangle, a: metricValue(mA.potholes), b: metricValue(mB.potholes) },
@@ -94,7 +166,21 @@ export default function AreaComparison({
     { key: 'blackspots', label: 'Garbage / blackspots', icon: MapPin, a: metricValue(mA.blackspots), b: metricValue(mB.blackspots) },
   ];
 
-  const anyData = rows.some((r) => r.a !== null || r.b !== null);
+  const typeKeys = Array.from(new Set([
+    ...Object.keys(compareWardA?.typeCounts || {}),
+    ...Object.keys(compareWardB?.typeCounts || {}),
+  ])).sort((a, b) => {
+    const ca = (compareWardA?.typeCounts?.[a] || 0) + (compareWardB?.typeCounts?.[a] || 0);
+    const cb = (compareWardA?.typeCounts?.[b] || 0) + (compareWardB?.typeCounts?.[b] || 0);
+    return cb - ca;
+  });
+
+  const anyAreaData = areaRows.some((r) => r.a !== null || r.b !== null);
+  const pickHint = !compareWardA
+    ? 'Pick Ward A on the map'
+    : !compareWardB
+      ? 'Pick Ward B on the map'
+      : 'Both wards selected — clear one to re-pick';
 
   return (
     <motion.div
@@ -103,16 +189,15 @@ export default function AreaComparison({
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: 20 }}
       transition={{ duration: 0.2 }}
-      className="flex flex-col h-full absolute inset-0 bg-[#0A0A0A] z-[60]"
+      className="flex flex-col h-full absolute inset-0 bg-[#F6F5F2] z-[60]"
     >
-      {/* Sticky chrome — back to maps keeps compare mode; exit leaves it */}
-      <div className="shrink-0 px-5 pt-5 pb-3 border-b border-zinc-800/80 bg-[#0A0A0A]/95 backdrop-blur-sm flex items-center justify-between gap-3">
+      <div className="shrink-0 px-5 pt-5 pb-3 border-b border-[#E8E5DE] bg-[#F6F5F2]/95 backdrop-blur-sm flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
           {typeof onBackToMaps === 'function' && (
             <button
               type="button"
               onClick={onBackToMaps}
-              className="flex items-center gap-2 min-h-[40px] px-3 rounded-lg text-xs font-semibold text-zinc-200 bg-zinc-900 border border-zinc-700 hover:bg-zinc-800 hover:text-white transition-colors"
+              className="flex items-center gap-2 min-h-[40px] px-3 rounded-lg text-xs font-semibold text-[#16181D] bg-[#F1EFEA] border border-[#DCD9D2] hover:bg-[#F1EFEA] hover:text-[#16181D] transition-colors"
             >
               <ArrowLeft className="w-4 h-4" /> Back to maps
             </button>
@@ -120,81 +205,181 @@ export default function AreaComparison({
           <button
             type="button"
             onClick={() => setIsComparing(false)}
-            className="flex items-center gap-2 min-h-[40px] px-3 rounded-lg text-xs font-semibold text-zinc-200 bg-zinc-900 border border-zinc-700 hover:bg-zinc-800 hover:text-white transition-colors"
+            className="flex items-center gap-2 min-h-[40px] px-3 rounded-lg text-xs font-semibold text-[#16181D] bg-[#F1EFEA] border border-[#DCD9D2] hover:bg-[#F1EFEA] hover:text-[#16181D] transition-colors"
           >
             Done comparing
           </button>
         </div>
-        <span className="text-[10px] text-zinc-500 font-medium text-right leading-snug max-w-[10rem] shrink-0">
-          Area A · Area B
+        <span className="text-[10px] text-[#4B5059] font-medium text-right leading-snug max-w-[10rem] shrink-0">
+          {isWards ? 'Ward A · Ward B' : 'Area A · Area B'}
         </span>
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto p-6 flex flex-col gap-6 [&::-webkit-scrollbar]:hidden">
-      <div className="flex flex-col gap-2">
-        <h2 className="text-xl font-medium text-white tracking-tight">Compare two areas</h2>
-        <p className="text-sm text-zinc-400 leading-relaxed">
-          Search or pan Area A and Area B on the map, then read schools, health centres, and street issues below.
-        </p>
-      </div>
-
-      <div className="flex flex-col gap-3">{SearchInputA}{SearchInputB}</div>
-
-      <div className="flex justify-between items-center px-1">
-        <div className="flex items-center gap-2">
-          <div className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-          <span className="text-[10px] font-bold text-zinc-400 tracking-widest uppercase">Area A</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="text-[10px] font-bold text-zinc-400 tracking-widest uppercase">Area B</span>
-          <div className="w-2.5 h-2.5 rounded-full bg-purple-500" />
-        </div>
-      </div>
-
-      {/* Area */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-xl border border-[#27272a] bg-[#121212] p-4">
-          <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest">Area</span>
-          <p className="text-lg font-medium text-blue-400 mt-1">
-            {cmA.area_km2 == null ? '—' : `${fmt(cmA.area_km2)} km²`}
+        <div className="flex flex-col gap-2">
+          <h2 className="text-xl font-medium text-[#16181D] tracking-tight">
+            {isWards ? 'Compare two wards' : 'Compare two areas'}
+          </h2>
+          <p className="text-sm text-[#4B5059] leading-relaxed">
+            {isWards
+              ? 'Tap wards on the map (or use your location). Side-by-side facts and nearby records.'
+              : 'Search or pan Area A and Area B on the map, then read schools, health centres, and street issues below.'}
           </p>
         </div>
-        <div className="rounded-xl border border-[#27272a] bg-[#121212] p-4">
-          <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest">Area</span>
-          <p className="text-lg font-medium text-purple-400 mt-1">
-            {cmB.area_km2 == null ? '—' : `${fmt(cmB.area_km2)} km²`}
-          </p>
-        </div>
-      </div>
 
-      <div className="flex flex-col gap-5 pt-2 border-t border-zinc-800/60">
-        <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest">Infrastructure</span>
-        <MetricRow label={rows[0].label} valueA={rows[0].a} valueB={rows[0].b} icon={rows[0].icon} />
-        <MetricRow label={rows[1].label} valueA={rows[1].a} valueB={rows[1].b} icon={rows[1].icon} />
-      </div>
+        {typeof onCompareModeChange === 'function' && (
+          <div className="flex items-center gap-1.5 p-1 rounded-full border border-[#DCD9D2] bg-white w-max max-w-full">
+            <button
+              type="button"
+              onClick={() => onCompareModeChange('wards')}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                isWards ? 'bg-[#16181D] text-white' : 'text-[#33363C] hover:bg-[#F1EFEA]'
+              }`}
+            >
+              Wards
+            </button>
+            <button
+              type="button"
+              onClick={() => onCompareModeChange('areas')}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                !isWards ? 'bg-[#16181D] text-white' : 'text-[#33363C] hover:bg-[#F1EFEA]'
+              }`}
+            >
+              Map areas
+            </button>
+          </div>
+        )}
 
-      <div className="flex flex-col gap-5 pt-2 border-t border-zinc-800/60">
-        <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest">Issues</span>
-        <MetricRow label={rows[2].label} valueA={rows[2].a} valueB={rows[2].b} icon={rows[2].icon} />
-        <MetricRow label={rows[3].label} valueA={rows[3].a} valueB={rows[3].b} icon={rows[3].icon} />
-        <MetricRow label={rows[4].label} valueA={rows[4].a} valueB={rows[4].b} icon={rows[4].icon} />
-      </div>
+        {isWards ? (
+          <>
+            {typeof onLocateCompareWard === 'function' && (
+              <button
+                type="button"
+                onClick={onLocateCompareWard}
+                disabled={locateCompareBusy}
+                className="w-full min-h-[44px] rounded-lg bg-[#C2410C] text-white font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#9A3412] active:scale-[0.98] transition-all disabled:opacity-60 shadow-sm"
+              >
+                {locateCompareBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Navigation className="w-4 h-4" />
+                )}
+                {locateCompareBusy ? 'Finding your ward…' : 'Use my location'}
+              </button>
+            )}
+            {locateCompareError ? (
+              <p className="text-xs text-[#9A3412] leading-relaxed">{locateCompareError}</p>
+            ) : (
+              <p className="text-[11px] text-[#4B5059] leading-relaxed">{pickHint}</p>
+            )}
 
-      {loading && (
-        <div className="flex items-center gap-3 p-4 rounded-xl border border-dashed border-zinc-800/80">
-          <Activity className="w-4 h-4 text-zinc-600 animate-pulse" />
-          <span className="text-xs text-zinc-500 font-medium">Updating scorecard…</span>
-        </div>
-      )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <WardSlotCard
+                slot="A"
+                ward={compareWardA}
+                colorClass="bg-blue-500"
+                onClear={() => onClearCompareWard?.('A')}
+                onOpenNukkad={compareWardA ? () => onOpenWardNukkad?.(compareWardA) : undefined}
+              />
+              <WardSlotCard
+                slot="B"
+                ward={compareWardB}
+                colorClass="bg-purple-500"
+                onClear={() => onClearCompareWard?.('B')}
+                onOpenNukkad={compareWardB ? () => onOpenWardNukkad?.(compareWardB) : undefined}
+              />
+            </div>
 
-      {!loading && !anyData && (
-        <div className="flex items-center gap-3 p-4 rounded-xl border border-dashed border-zinc-800/80">
-          <Activity className="w-4 h-4 text-zinc-600" />
-          <span className="text-xs text-zinc-500 font-medium">No data in these areas</span>
-        </div>
-      )}
+            {(compareWardA || compareWardB) && (
+              <div className="flex flex-col gap-4 pt-2 border-t border-[#E8E5DE]">
+                <div className="flex justify-between items-center px-1">
+                  <div className="flex items-center gap-2">
+                    <div className="w-2.5 h-2.5 rounded-full bg-blue-500" />
+                    <span className="text-[10px] font-bold text-[#4B5059] tracking-widest uppercase">Ward A</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-bold text-[#4B5059] tracking-widest uppercase">Ward B</span>
+                    <div className="w-2.5 h-2.5 rounded-full bg-purple-500" />
+                  </div>
+                </div>
+                <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest">Records nearby (approx)</span>
+                {typeKeys.length === 0 && !(compareWardA?.loading || compareWardB?.loading) && (
+                  <p className="text-xs text-[#4B5059]">No type counts yet — try another ward or zoom into a covered city.</p>
+                )}
+                {typeKeys.slice(0, 12).map((type) => (
+                  <MetricRow
+                    key={type}
+                    label={type}
+                    valueA={compareWardA?.typeCounts?.[type] ?? null}
+                    valueB={compareWardB?.typeCounts?.[type] ?? null}
+                  />
+                ))}
+                <p className="text-[10px] text-[#9C978D] leading-relaxed">
+                  Counts use each ward’s map box (approx). Exact ward totals need a later server filter.
+                </p>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="flex flex-col gap-3">{SearchInputA}{SearchInputB}</div>
 
-      <div className="pb-8" />
+            <div className="flex justify-between items-center px-1">
+              <div className="flex items-center gap-2">
+                <div className="w-2.5 h-2.5 rounded-full bg-blue-500" />
+                <span className="text-[10px] font-bold text-[#4B5059] tracking-widest uppercase">Area A</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-bold text-[#4B5059] tracking-widest uppercase">Area B</span>
+                <div className="w-2.5 h-2.5 rounded-full bg-purple-500" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-xl border border-[#DCD9D2] bg-white p-4">
+                <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest">Area</span>
+                <p className="text-lg font-medium text-blue-500 mt-1">
+                  {cmA.area_km2 == null ? '—' : `${fmt(cmA.area_km2)} km²`}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#DCD9D2] bg-white p-4">
+                <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest">Area</span>
+                <p className="text-lg font-medium text-purple-500 mt-1">
+                  {cmB.area_km2 == null ? '—' : `${fmt(cmB.area_km2)} km²`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-5 pt-2 border-t border-[#E8E5DE]">
+              <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest">Infrastructure</span>
+              <MetricRow label={areaRows[0].label} valueA={areaRows[0].a} valueB={areaRows[0].b} icon={areaRows[0].icon} />
+              <MetricRow label={areaRows[1].label} valueA={areaRows[1].a} valueB={areaRows[1].b} icon={areaRows[1].icon} />
+            </div>
+
+            <div className="flex flex-col gap-5 pt-2 border-t border-[#E8E5DE]">
+              <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest">Issues</span>
+              <MetricRow label={areaRows[2].label} valueA={areaRows[2].a} valueB={areaRows[2].b} icon={areaRows[2].icon} />
+              <MetricRow label={areaRows[3].label} valueA={areaRows[3].a} valueB={areaRows[3].b} icon={areaRows[3].icon} />
+              <MetricRow label={areaRows[4].label} valueA={areaRows[4].a} valueB={areaRows[4].b} icon={areaRows[4].icon} />
+            </div>
+
+            {loading && (
+              <div className="flex items-center gap-3 p-4 rounded-xl border border-dashed border-[#E8E5DE]">
+                <Activity className="w-4 h-4 text-[#4B5059] animate-pulse" />
+                <span className="text-xs text-[#4B5059] font-medium">Updating scorecard…</span>
+              </div>
+            )}
+
+            {!loading && !anyAreaData && (
+              <div className="flex items-center gap-3 p-4 rounded-xl border border-dashed border-[#E8E5DE]">
+                <Activity className="w-4 h-4 text-[#4B5059]" />
+                <span className="text-xs text-[#4B5059] font-medium">No data in these areas</span>
+              </div>
+            )}
+          </>
+        )}
+
+        <div className="pb-8" />
       </div>
     </motion.div>
   );

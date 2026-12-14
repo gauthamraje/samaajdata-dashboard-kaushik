@@ -9,7 +9,18 @@
  *
  * AGENTS.md Rule: ALWAYS use /api/point/:dp_id for marker clicks — NEVER /get_details
  */
-const API_BASE = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+function resolveApiBase() {
+  // On samaajdata.org nginx proxies /api to the maps backend — prefer same-origin.
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname || '';
+    if (host === 'samaajdata.org' || host === 'www.samaajdata.org' || host === 'dev.samaajdata.org') {
+      return '';
+    }
+  }
+  return process.env.REACT_APP_API_URL || 'http://localhost:5000';
+}
+
+const API_BASE = resolveApiBase();
 
 // Visitor-facing connector URL. Prefer env; fall back by NODE_ENV so
 // local `npm start` never points visitors at production by accident,

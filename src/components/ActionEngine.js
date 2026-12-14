@@ -172,12 +172,12 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
       <button
         type="button"
         onClick={onWardLocalHelp}
-        className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-white text-zinc-900 text-sm font-bold hover:bg-zinc-200 active:scale-[0.98] transition-all"
+        className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-[#16181D] text-white text-sm font-bold hover:bg-[#2a2d33] active:scale-[0.98] transition-all"
       >
         <ExternalLink className="w-4 h-4" />
         Ward & local help
       </button>
-      <p className="text-[11px] text-zinc-500 text-center leading-relaxed">
+      <p className="text-[11px] text-[#4B5059] text-center leading-relaxed">
         Opens Nukkad for this spot — ward context and local information.
       </p>
     </>
@@ -187,7 +187,7 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
     <button
       type="button"
       onClick={onCommunityNearby}
-      className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 rounded-2xl border border-zinc-700 text-zinc-100 text-sm font-semibold hover:bg-zinc-800/60 active:scale-[0.98] transition-all"
+      className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 rounded-2xl border border-[#DCD9D2] text-[#16181D] text-sm font-semibold hover:bg-[#F1EFEA] active:scale-[0.98] transition-all"
     >
       <Users className="w-4 h-4" />
       Community nearby
@@ -205,7 +205,7 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: 20 }}
       transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-      className="flex flex-col h-full overflow-y-auto absolute inset-0 bg-[#121212] z-10"
+      className="flex flex-col h-full overflow-y-auto absolute inset-0 bg-white z-10"
     >
       {showConfetti && (
         <div className="fixed inset-0 pointer-events-none z-[5000]">
@@ -221,17 +221,17 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
       )}
 
       {/* Content-first chrome — photo only when we actually have one */}
-      <div className="sticky top-0 z-20 shrink-0 flex items-center justify-between gap-3 px-4 pt-4 pb-2 bg-[#121212]/95 backdrop-blur-md">
+      <div className="sticky top-0 z-20 shrink-0 flex items-center justify-between gap-3 px-4 pt-4 pb-2 bg-white/95 backdrop-blur-md">
         <div className="flex items-center gap-2 min-w-0 flex-wrap">
           <div
-            className="px-3 py-1.5 rounded-full text-xs font-bold text-white flex items-center gap-2 border border-white/10 shrink-0"
+            className="px-3 py-1.5 rounded-full text-xs font-bold text-[#16181D] flex items-center gap-2 border border-white/10 shrink-0"
             style={{ backgroundColor: `${issueColor}cc` }}
           >
             <IssueIcon className="w-3.5 h-3.5" />
             {displayLabel}
           </div>
           {partner && !actionLevel && (
-            <div className="px-2.5 py-1 rounded-full text-[10px] font-bold text-zinc-400 bg-zinc-900 border border-zinc-700/60 truncate max-w-[10rem]">
+            <div className="px-2.5 py-1 rounded-full text-[10px] font-bold text-[#4B5059] bg-[#F1EFEA] border border-[#DCD9D2] truncate max-w-[10rem]">
               {partner}
             </div>
           )}
@@ -240,7 +240,7 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
           type="button"
           onClick={closeCard}
           aria-label="Close"
-          className="w-9 h-9 shrink-0 rounded-full bg-zinc-900 border border-zinc-700 flex items-center justify-center text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+          className="w-9 h-9 shrink-0 rounded-full bg-[#F1EFEA] border border-[#DCD9D2] flex items-center justify-center text-[#33363C] hover:text-[#16181D] hover:bg-[#F1EFEA] transition-colors"
         >
           <X className="w-4 h-4" />
         </button>
@@ -249,7 +249,7 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
       {hasImage && !actionLevel && (
         <motion.div
           layout
-          className="relative w-full h-40 shrink-0 overflow-hidden mx-4 mt-1 rounded-xl border border-zinc-800"
+          className="relative w-full h-40 shrink-0 overflow-hidden mx-4 mt-1 rounded-xl border border-[#DCD9D2]"
         >
           <img
             src={selectedIssue.img}
@@ -262,30 +262,30 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
       {/* Content */}
       <motion.div layout className="p-6 pt-4 flex flex-col gap-5">
         <motion.div layout>
-          <motion.h2 layout className={`${actionLevel ? 'text-xl' : 'text-2xl'} font-semibold text-white tracking-tight mb-1.5 leading-snug`}>
+          <motion.h2 layout className={`${actionLevel ? 'text-xl' : 'text-2xl'} font-semibold text-[#16181D] tracking-tight mb-1.5 leading-snug`}>
             {selectedIssue.heading || `${displayLabel} Facility`}
           </motion.h2>
 
           {!actionLevel && isFacilityPanel && selectedIssue.subtitle && (
-            <p className="text-xs text-zinc-400 mb-2">{selectedIssue.subtitle}</p>
+            <p className="text-xs text-[#4B5059] mb-2">{selectedIssue.subtitle}</p>
           )}
 
           {/* Location Block — only shown before action level is selected */}
           {!actionLevel && locationLine && (
             <div className="flex flex-col gap-0.5 mb-2">
               <div className="flex items-start gap-1.5">
-                <MapPin className="w-3.5 h-3.5 text-zinc-500 mt-0.5 shrink-0" />
-                <span className="text-xs text-zinc-400 leading-snug">{locationLine}</span>
+                <MapPin className="w-3.5 h-3.5 text-[#4B5059] mt-0.5 shrink-0" />
+                <span className="text-xs text-[#4B5059] leading-snug">{locationLine}</span>
               </div>
               {wardLine && (
-                <span className="text-[10px] text-zinc-600 font-medium ml-5">{wardLine}</span>
+                <span className="text-[10px] text-[#4B5059] font-medium ml-5">{wardLine}</span>
               )}
             </div>
           )}
 
           {/* Facility panels show the dataset description under "About this dataset" instead */}
           {(actionLevel || !isFacilityPanel) && (
-            <motion.p layout className="text-sm text-zinc-400 leading-relaxed">
+            <motion.p layout className="text-sm text-[#4B5059] leading-relaxed">
               {actionLevel
                 ? 'Resolution mode active.'
                 : selectedIssue.description || `A ${displayLabel.toLowerCase()} data point from verified civic datasets.`
@@ -312,39 +312,39 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
                           <div
                             key={f.key}
                             title={f.description || f.label}
-                            className="flex flex-col gap-1 p-4 rounded-2xl bg-zinc-900/40 border border-zinc-800"
+                            className="flex flex-col gap-1 p-4 rounded-2xl bg-[#F1EFEA] border border-[#DCD9D2]"
                           >
-                            <span className="text-xl font-semibold text-white leading-none">
+                            <span className="text-xl font-semibold text-[#16181D] leading-none">
                               {formatNumber(f.value)}
-                              {f.unit && <span className="text-xs font-medium text-zinc-400 ml-1">{f.unit}</span>}
+                              {f.unit && <span className="text-xs font-medium text-[#4B5059] ml-1">{f.unit}</span>}
                             </span>
-                            <span className="text-[10px] font-bold tracking-widest text-zinc-500 uppercase truncate">{f.label}</span>
+                            <span className="text-[10px] font-bold tracking-widest text-[#4B5059] uppercase truncate">{f.label}</span>
                           </div>
                         ))}
                       </div>
                     )}
 
                     {detailFields.length > 0 && (
-                      <div className="flex flex-col p-4 rounded-2xl bg-zinc-900/40 border border-zinc-800">
-                        <span className="text-[10px] font-bold tracking-widest text-zinc-500 uppercase mb-1">
+                      <div className="flex flex-col p-4 rounded-2xl bg-[#F1EFEA] border border-[#DCD9D2]">
+                        <span className="text-[10px] font-bold tracking-widest text-[#4B5059] uppercase mb-1">
                           {showFullDetails ? 'Details' : 'At a glance'}
                         </span>
                         {(showFullDetails ? visibleDetails : detailFields.slice(0, 3)).map((f, i, arr) => (
                           <div
                             key={f.key}
-                            className={`flex flex-col gap-0.5 py-2.5 ${i < arr.length - 1 ? 'border-b border-zinc-800/60' : ''}`}
+                            className={`flex flex-col gap-0.5 py-2.5 ${i < arr.length - 1 ? 'border-b border-[#E8E5DE]' : ''}`}
                           >
-                            <span className="flex items-center gap-1 text-[11px] text-zinc-500 leading-snug">
+                            <span className="flex items-center gap-1 text-[11px] text-[#4B5059] leading-snug">
                               {f.label}
                               {f.description && (
                                 <span title={f.description} className="cursor-help">
-                                  <Info className="w-3 h-3 text-zinc-600" />
+                                  <Info className="w-3 h-3 text-[#4B5059]" />
                                 </span>
                               )}
                             </span>
-                            <span className="text-sm text-zinc-200 leading-snug break-words">
+                            <span className="text-sm text-[#16181D] leading-snug break-words">
                               {f.numeric ? formatNumber(f.value) : f.value}
-                              {f.unit && <span className="text-zinc-500 ml-1">{f.unit}</span>}
+                              {f.unit && <span className="text-[#4B5059] ml-1">{f.unit}</span>}
                             </span>
                           </div>
                         ))}
@@ -352,7 +352,7 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
                           <button
                             type="button"
                             onClick={() => setShowFullDetails(true)}
-                            className="mt-2 min-h-[40px] text-xs font-semibold text-white bg-zinc-800 hover:bg-zinc-700 rounded-lg px-3 text-left"
+                            className="mt-2 min-h-[40px] text-xs font-semibold text-[#16181D] bg-[#F1EFEA] border border-[#DCD9D2] hover:bg-[#E8E5DE] rounded-lg px-3 text-left transition-colors"
                           >
                             See all details
                           </button>
@@ -360,7 +360,7 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
                         {showFullDetails && detailFields.length > MAX_DETAILS_COLLAPSED && (
                           <button
                             onClick={() => setShowAllFields(!showAllFields)}
-                            className="mt-2 text-xs font-medium text-zinc-400 hover:text-white text-left"
+                            className="mt-2 text-xs font-medium text-[#4B5059] hover:text-[#16181D] text-left"
                           >
                             {showAllFields ? 'Show less' : `Show all ${detailFields.length} details`}
                           </button>
@@ -369,7 +369,7 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
                           <button
                             type="button"
                             onClick={() => { setShowFullDetails(false); setShowAllFields(false); }}
-                            className="mt-1 text-xs font-medium text-zinc-500 hover:text-zinc-300 text-left"
+                            className="mt-1 text-xs font-medium text-[#4B5059] hover:text-[#33363C] text-left"
                           >
                             Back to summary
                           </button>
@@ -378,20 +378,20 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
                     )}
 
                     {selectedIssue.date && (
-                      <div className="flex items-center justify-between px-4 py-3 rounded-xl bg-zinc-900/40 border border-zinc-800">
-                        <span className="text-[10px] font-bold tracking-widest text-zinc-500 uppercase">Data last updated</span>
-                        <span className="text-sm font-medium text-zinc-200">{selectedIssue.date}</span>
+                      <div className="flex items-center justify-between px-4 py-3 rounded-xl bg-[#F1EFEA] border border-[#DCD9D2]">
+                        <span className="text-[10px] font-bold tracking-widest text-[#4B5059] uppercase">Data last updated</span>
+                        <span className="text-sm font-medium text-[#16181D]">{selectedIssue.date}</span>
                       </div>
                     )}
                   </>
                 ) : (
                 <div className="grid grid-cols-2 gap-3">
-                  <div className="flex flex-col gap-1 p-4 rounded-2xl bg-zinc-900/40 border border-zinc-800">
-                    <span className="text-[10px] font-bold tracking-widest text-zinc-500 uppercase">Date</span>
-                    <span className="text-sm font-medium text-zinc-200">{selectedIssue.date || 'On Record'}</span>
+                  <div className="flex flex-col gap-1 p-4 rounded-2xl bg-[#F1EFEA] border border-[#DCD9D2]">
+                    <span className="text-[10px] font-bold tracking-widest text-[#4B5059] uppercase">Date</span>
+                    <span className="text-sm font-medium text-[#16181D]">{selectedIssue.date || 'On Record'}</span>
                   </div>
-                  <div className="flex flex-col gap-1 p-4 rounded-2xl bg-zinc-900/40 border border-zinc-800">
-                    <span className="text-[10px] font-bold tracking-widest text-zinc-500 uppercase">Status</span>
+                  <div className="flex flex-col gap-1 p-4 rounded-2xl bg-[#F1EFEA] border border-[#DCD9D2]">
+                    <span className="text-[10px] font-bold tracking-widest text-[#4B5059] uppercase">Status</span>
                     <span className={`text-sm font-bold ${
                       selectedIssue.threatLevel === 'Critical' ? 'text-red-400' :
                       selectedIssue.threatLevel === 'High' ? 'text-orange-400' :
@@ -406,32 +406,32 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
                 )}
 
                 {/* Coordinates + Partner Source */}
-                <div className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-zinc-900/40 border border-zinc-800">
-                  <MapPin className="w-3.5 h-3.5 text-zinc-600 shrink-0" />
-                  <span className="text-[11px] font-mono text-zinc-500">
+                <div className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#F1EFEA] border border-[#DCD9D2]">
+                  <MapPin className="w-3.5 h-3.5 text-[#4B5059] shrink-0" />
+                  <span className="text-[11px] font-mono text-[#4B5059]">
                     {(selectedIssue.lat || 0).toFixed(5)}, {(selectedIssue.lng || 0).toFixed(5)}
                   </span>
                   {partner && (
-                    <span className="ml-auto text-[10px] font-bold text-zinc-600 uppercase tracking-widest">{partner}</span>
+                    <span className="ml-auto text-[10px] font-bold text-[#4B5059] uppercase tracking-widest">{partner}</span>
                   )}
                 </div>
 
                 {isFacilityPanel && datasetInfo && (datasetInfo.title || datasetInfo.description) && (
-                  <div className="rounded-2xl bg-zinc-900/40 border border-zinc-800 overflow-hidden">
+                  <div className="rounded-2xl bg-[#F1EFEA] border border-[#DCD9D2] overflow-hidden">
                     <button
                       onClick={() => setAboutOpen(!aboutOpen)}
                       className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left"
                     >
                       <span className="flex flex-col min-w-0">
-                        <span className="text-[10px] font-bold tracking-widest text-zinc-500 uppercase">About this dataset</span>
-                        <span className="text-xs text-zinc-300 truncate">
+                        <span className="text-[10px] font-bold tracking-widest text-[#4B5059] uppercase">About this dataset</span>
+                        <span className="text-xs text-[#33363C] truncate">
                           {[datasetInfo.title, partner].filter(Boolean).join(' · ')}
                         </span>
                       </span>
-                      <ChevronDown className={`w-4 h-4 text-zinc-500 shrink-0 transition-transform ${aboutOpen ? 'rotate-180' : ''}`} />
+                      <ChevronDown className={`w-4 h-4 text-[#4B5059] shrink-0 transition-transform ${aboutOpen ? 'rotate-180' : ''}`} />
                     </button>
                     {aboutOpen && datasetInfo.description && (
-                      <p className="px-4 pb-4 text-xs text-zinc-400 leading-relaxed">{datasetInfo.description}</p>
+                      <p className="px-4 pb-4 text-xs text-[#4B5059] leading-relaxed">{datasetInfo.description}</p>
                     )}
                   </div>
                 )}
@@ -440,7 +440,7 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
               {selectedIssue.type === 'Action' ? (
                 /* --- CLEAN CIVIC ACTION DETAILS (Source Data Only — No LLM) --- */
                 <div className="flex flex-col gap-4">
-                  <h3 className="text-[11px] font-bold text-zinc-500 uppercase tracking-widest">Civic Action Details</h3>
+                  <h3 className="text-[11px] font-bold text-[#4B5059] uppercase tracking-widest">Civic Action Details</h3>
 
                   <div className="grid grid-cols-2 gap-3">
                     {/* Classification Badge — ASSET / CHALLENGE / MOMENTUM */}
@@ -455,28 +455,28 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
                       return (
                         <div className={`col-span-1 p-4 rounded-2xl border flex flex-col gap-1.5 relative overflow-hidden ${cfg.bg}`}>
                           <div className={`absolute top-0 right-0 w-12 h-12 rounded-bl-full opacity-20 ${cfg.spot}`} />
-                          <span className="text-[10px] font-bold tracking-widest text-zinc-500 uppercase z-10">Classification</span>
+                          <span className="text-[10px] font-bold tracking-widest text-[#4B5059] uppercase z-10">Classification</span>
                           <span className={`text-sm font-black z-10 tracking-wide ${cfg.color}`}>{cfg.label}</span>
                         </div>
                       );
                     })()}
 
                     {/* Action Type */}
-                    <div className="col-span-1 p-4 rounded-2xl bg-zinc-900/60 border border-zinc-800 flex flex-col gap-1.5">
-                      <span className="text-[10px] font-bold tracking-widest text-zinc-500 uppercase">Action Type</span>
-                      <span className="text-xs font-semibold text-zinc-200 leading-snug">{meta?.['Action Type'] || '—'}</span>
+                    <div className="col-span-1 p-4 rounded-2xl bg-[#F1EFEA] border border-[#DCD9D2] flex flex-col gap-1.5">
+                      <span className="text-[10px] font-bold tracking-widest text-[#4B5059] uppercase">Action Type</span>
+                      <span className="text-xs font-semibold text-[#16181D] leading-snug">{meta?.['Action Type'] || '—'}</span>
                     </div>
                   </div>
 
                   {/* Action Detail Rows */}
-                  <div className="flex flex-col gap-0 p-4 rounded-2xl bg-zinc-900/60 border border-zinc-800">
-                    <span className="text-[10px] font-bold tracking-widest text-zinc-500 uppercase mb-2">Action Details</span>
-                    <div className="flex items-center justify-between py-2 border-b border-zinc-800/60">
-                      <span className="text-xs text-zinc-400">Civic Domain</span>
-                      <span className="text-xs font-semibold text-zinc-200">{meta?.['Action Category'] || '—'}</span>
+                  <div className="flex flex-col gap-0 p-4 rounded-2xl bg-[#F1EFEA] border border-[#DCD9D2]">
+                    <span className="text-[10px] font-bold tracking-widest text-[#4B5059] uppercase mb-2">Action Details</span>
+                    <div className="flex items-center justify-between py-2 border-b border-[#E8E5DE]">
+                      <span className="text-xs text-[#4B5059]">Civic Domain</span>
+                      <span className="text-xs font-semibold text-[#16181D]">{meta?.['Action Category'] || '—'}</span>
                     </div>
                     <div className="flex items-center justify-between py-2">
-                      <span className="text-xs text-zinc-400">Hours Invested</span>
+                      <span className="text-xs text-[#4B5059]">Hours Invested</span>
                       <span className="text-xs font-black text-emerald-400">
                         {meta?.['Hours Invested'] ? `${meta['Hours Invested']} hr${meta['Hours Invested'] !== 1 ? 's' : ''}` : '< 1 hr'}
                       </span>
@@ -490,15 +490,15 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
                       type="button"
                       disabled
                       aria-disabled="true"
-                      className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-zinc-900/60 border border-zinc-800 text-zinc-500 text-sm font-semibold cursor-not-allowed"
+                      className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-[#F1EFEA] border border-[#DCD9D2] text-[#4B5059] text-sm font-semibold cursor-not-allowed"
                     >
                       <CheckCircle2 className="w-4 h-4" />
                       Endorse & validate
-                      <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-600 ml-1">
+                      <span className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059] ml-1">
                         Coming soon
                       </span>
                     </button>
-                    <p className="text-[11px] text-zinc-600 text-center leading-relaxed">
+                    <p className="text-[11px] text-[#4B5059] text-center leading-relaxed">
                       Community endorsement isn’t live yet — placeholder for a future release.
                     </p>
                   </div>
@@ -522,7 +522,7 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
               className="flex flex-col gap-6"
             >
               {/* Golden XP Reward Banner */}
-              <div className="relative overflow-hidden flex flex-col items-center text-center gap-2 p-8 rounded-3xl bg-gradient-to-b from-zinc-900 to-black border border-zinc-800 shadow-2xl">
+              <div className="relative overflow-hidden flex flex-col items-center text-center gap-2 p-8 rounded-3xl bg-gradient-to-b from-[#F1EFEA] to-white border border-[#DCD9D2] shadow-2xl">
                 <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(250,204,21,0.1),transparent_70%)]" />
                 <motion.div 
                   initial={{ y: 50, scale: 0 }}
@@ -532,20 +532,20 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
                 >
                   <Check className="w-8 h-8 text-yellow-900" strokeWidth={3} />
                 </motion.div>
-                <h4 className="text-xl font-bold text-white tracking-tight relative z-10">Issue Resolved</h4>
-                <p className="text-sm text-zinc-400 relative z-10">
+                <h4 className="text-xl font-bold text-[#16181D] tracking-tight relative z-10">Issue Resolved</h4>
+                <p className="text-sm text-[#4B5059] relative z-10">
                   Thanks — your update is recorded.
                 </p>
               </div>
 
               {/* Flex Preview Canvas */}
               <div className="flex flex-col gap-4">
-                <h3 className="text-[11px] font-bold text-zinc-500 uppercase tracking-widest px-2">Your Impact Certificate</h3>
+                <h3 className="text-[11px] font-bold text-[#4B5059] uppercase tracking-widest px-2">Your Impact Certificate</h3>
                 
                 {/* Certificate DOM to be captured */}
                 <div 
                   ref={certificateRef}
-                  className="relative w-full aspect-[4/5] rounded-2xl overflow-hidden shadow-2xl bg-zinc-950 border border-zinc-800 flex flex-col"
+                  className="relative w-full aspect-[4/5] rounded-2xl overflow-hidden shadow-2xl bg-[#F6F5F2] border border-[#DCD9D2] flex flex-col"
                 >
                   <div
                     className="relative h-[45%] w-full"
@@ -563,10 +563,10 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
                         className="absolute inset-0 w-full h-full object-cover opacity-60"
                       />
                     )}
-                    <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-zinc-950/60 to-zinc-950" />
+                    <div className="absolute inset-0 bg-gradient-to-b from-[#16181D]/10 via-[#F1EFEA]/80 to-[#F6F5F2]" />
                     <div className="absolute top-4 left-4 flex items-center gap-2">
-                      <div className="w-8 h-8 rounded bg-white flex items-center justify-center font-black text-black text-xs">SD</div>
-                      <span className="text-white font-bold text-xs tracking-widest uppercase shadow-black/50 drop-shadow-md">SamaajData</span>
+                      <div className="w-8 h-8 rounded bg-white flex items-center justify-center font-black text-[#16181D] text-xs">SD</div>
+                      <span className="text-[#16181D] font-bold text-xs tracking-widest uppercase shadow-black/50 drop-shadow-md">SamaajData</span>
                     </div>
                   </div>
                   
@@ -576,31 +576,31 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
                         <span className="text-[10px] font-black text-emerald-400 tracking-wider">ACTION RECORDED</span>
                       </div>
-                      <h5 className="text-2xl font-black text-white leading-tight mb-2 tracking-tight">
+                      <h5 className="text-2xl font-black text-[#16181D] leading-tight mb-2 tracking-tight">
                         {selectedIssue.type} Resolved
                       </h5>
-                      <p className="text-sm text-zinc-400 leading-relaxed line-clamp-2">
+                      <p className="text-sm text-[#4B5059] leading-relaxed line-clamp-2">
                         "{selectedIssue.heading}"
                       </p>
                     </div>
 
                     <div className="grid grid-cols-2 gap-y-4 gap-x-2 mt-6">
                       <div>
-                        <div className="text-[9px] font-bold text-zinc-600 uppercase tracking-widest mb-1">Agent</div>
-                        <div className="text-sm font-bold text-zinc-200 flex items-center gap-2">
+                        <div className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest mb-1">Agent</div>
+                        <div className="text-sm font-bold text-[#16181D] flex items-center gap-2">
                           <div className="w-5 h-5 rounded-full bg-emerald-500 flex items-center justify-center shadow-[0_0_10px_rgba(16,185,129,0.4)]">
-                            <CheckCircle2 className="w-3 h-3 text-white" />
+                            <CheckCircle2 className="w-3 h-3 text-[#16181D]" />
                           </div>
                           Civic Ninja
                         </div>
                       </div>
                       <div>
-                        <div className="text-[9px] font-bold text-zinc-600 uppercase tracking-widest mb-1">Date</div>
-                        <div className="text-sm font-bold text-zinc-200">{new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</div>
+                        <div className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest mb-1">Date</div>
+                        <div className="text-sm font-bold text-[#16181D]">{new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</div>
                       </div>
                       <div className="col-span-2">
-                        <div className="text-[9px] font-bold text-zinc-600 uppercase tracking-widest mb-1">Coordinates</div>
-                        <div className="text-xs font-mono text-zinc-300 flex items-center gap-1.5 bg-zinc-900 p-2.5 rounded-lg border border-zinc-800">
+                        <div className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest mb-1">Coordinates</div>
+                        <div className="text-xs font-mono text-[#33363C] flex items-center gap-1.5 bg-[#F1EFEA] p-2.5 rounded-lg border border-[#DCD9D2]">
                           <MapPin className="w-3.5 h-3.5 text-emerald-500" />
                           {selectedIssue.lat.toFixed(6)}, {selectedIssue.lng.toFixed(6)}
                         </div>
@@ -613,7 +613,7 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
                   <button 
                     onClick={handleShare}
                     disabled={isGenerating}
-                    className="w-full h-14 rounded-2xl bg-white text-black font-bold text-sm shadow-[0_0_30px_rgba(255,255,255,0.15)] hover:shadow-[0_0_40px_rgba(255,255,255,0.3)] hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:hover:scale-100"
+                    className="w-full h-14 rounded-2xl bg-[#16181D] text-white font-bold text-sm shadow-md hover:shadow-lg hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:hover:scale-100"
                   >
                     {isGenerating ? (
                       <span className="animate-pulse flex items-center gap-2">

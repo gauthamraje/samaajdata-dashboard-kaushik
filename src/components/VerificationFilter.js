@@ -11,7 +11,7 @@ import { ChevronDown, Check, ShieldCheck, X } from 'lucide-react';
  *  - options:      [{ name, count }] from /api/tiles/filters (already in display order)
  *  - selected:     string[] of selected value names
  *  - onChange:     (nextSelected: string[]) => void
- *  - open / onOpenChange: dropdown state (owned by App so other dropdowns/OmniSearch can react)
+ *  - open / onOpenChange: dropdown state (owned by App so other dropdowns can react)
  *
  * Renders nothing when the backend returned no options (older backend → feature hidden).
  */
@@ -48,8 +48,8 @@ export default function VerificationFilter({ config, options, selected, onChange
         aria-expanded={open}
         className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-colors border ${
           active
-            ? 'bg-zinc-100 text-zinc-900 border-zinc-100 shadow-md'
-            : 'bg-black/80 backdrop-blur-md text-zinc-300 border-zinc-700 hover:border-zinc-500 hover:bg-black'
+            ? 'bg-[#F1EFEA] text-[#16181D] border-[#16181D] shadow-md'
+            : 'bg-[#F6F5F2]/80 backdrop-blur-md text-[#33363C] border-[#DCD9D2] hover:border-[#9C978D] hover:bg-[#F6F5F2]'
         }`}
       >
         <ShieldCheck className="w-4 h-4" />
@@ -64,9 +64,9 @@ export default function VerificationFilter({ config, options, selected, onChange
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.95 }}
             transition={{ duration: 0.15 }}
-            className="absolute top-full mt-2 left-0 w-[min(260px,calc(100vw-1.5rem))] bg-[#121212] border border-zinc-800 rounded-xl shadow-2xl overflow-hidden z-[700]"
+            className="absolute top-full mt-2 left-0 w-[min(260px,calc(100vw-1.5rem))] bg-white border border-[#DCD9D2] rounded-xl shadow-2xl overflow-hidden z-[700]"
           >
-            <div className="px-4 pt-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-zinc-500">{config.title}</div>
+            <div className="px-4 pt-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-[#4B5059]">{config.title}</div>
             <div role="listbox" aria-multiselectable="true" className="py-1">
               {options.map(opt => {
                 const meta = known(config, opt.name);
@@ -78,27 +78,27 @@ export default function VerificationFilter({ config, options, selected, onChange
                     role="option"
                     aria-selected={checked}
                     onClick={() => toggle(opt.name)}
-                    className="w-full flex items-center gap-3 px-4 py-2 text-sm text-zinc-200 hover:bg-zinc-900 transition-colors"
+                    className="w-full flex items-center gap-3 px-4 py-2 text-sm text-[#16181D] hover:bg-[#F1EFEA] transition-colors"
                   >
-                    <span className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 ${checked ? 'bg-zinc-100 border-zinc-100' : 'border-zinc-600'}`}>
-                      {checked && <Check className="w-3 h-3 text-zinc-900" strokeWidth={3} />}
+                    <span className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 ${checked ? 'bg-[#F1EFEA] border-[#16181D]' : 'border-[#9C978D]'}`}>
+                      {checked && <Check className="w-3 h-3 text-[#16181D]" strokeWidth={3} />}
                     </span>
                     <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: meta.color }} />
                     <span className="flex-1 text-left">{meta.label}</span>
-                    <span className="text-xs text-zinc-500 tabular-nums">{opt.count.toLocaleString()}</span>
+                    <span className="text-xs text-[#4B5059] tabular-nums">{opt.count.toLocaleString()}</span>
                   </button>
                 );
               })}
             </div>
             {emptyFor && (
-              <div className="px-4 py-2 text-xs text-zinc-500 border-t border-zinc-800">
+              <div className="px-4 py-2 text-xs text-[#4B5059] border-t border-[#DCD9D2]">
                 {config.emptyText(known(config, emptyFor.name).label)}
               </div>
             )}
-            <div className="flex items-center justify-between px-4 py-2 border-t border-zinc-800 text-xs">
-              <span className="text-zinc-500">{selected.length} selected</span>
+            <div className="flex items-center justify-between px-4 py-2 border-t border-[#DCD9D2] text-xs">
+              <span className="text-[#4B5059]">{selected.length} selected</span>
               {selected.length > 0 && (
-                <button type="button" onClick={() => onChange([])} className="text-zinc-300 hover:text-white hover:underline underline-offset-4">
+                <button type="button" onClick={() => onChange([])} className="text-[#33363C] hover:text-[#16181D] hover:underline underline-offset-4">
                   Clear
                 </button>
               )}
@@ -118,7 +118,7 @@ export function VerificationFilterChips({ config, selected, onChange }) {
       <span
         key={name}
         data-filter-id={config.id}
-        className="flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-full text-xs font-medium bg-black/80 backdrop-blur-md text-zinc-200 border border-zinc-700"
+        className="flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-full text-xs font-medium bg-[#F6F5F2]/80 backdrop-blur-md text-[#16181D] border border-[#DCD9D2]"
       >
         <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: meta.color }} />
         <span className="truncate max-w-[120px] md:max-w-[180px]">{meta.label}</span>
@@ -126,7 +126,7 @@ export function VerificationFilterChips({ config, selected, onChange }) {
           type="button"
           onClick={() => onChange(selected.filter(n => n !== name))}
           title={`Remove ${meta.label}`}
-          className="text-zinc-500 hover:text-white"
+          className="text-[#4B5059] hover:text-[#16181D]"
         >
           <X className="w-3 h-3" />
         </button>

@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import API_BASE from './config';
 import { isPlaceBucket, categoryFromFacets, matchesDatasetFilters } from './utils/placeIssueBuckets';
+
+// MapLibre tile templates must be absolute. Same-origin API_BASE '' becomes a root-relative
+// `/api/...` which is fine for fetch(), but keep tiles on an absolute origin for reliability.
+const TILE_API_BASE =
+  API_BASE ||
+  (typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '');
 import CompareMobileSheet from './components/CompareMobileSheet';
 import NeighbourhoodChip from './components/NeighbourhoodChip';
 import ViewportPlacesStrip from './components/ViewportPlacesStrip';
@@ -55,7 +61,8 @@ import {
   Lamp,
   TestTube2,
   Megaphone,
-  HeartPulse
+  HeartPulse,
+  Hexagon
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import maplibregl from 'maplibre-gl';
@@ -64,14 +71,30 @@ import { renderToString } from 'react-dom/server';
 import AreaIntelligence from './components/AreaIntelligence';
 import ActionEngine from './components/ActionEngine';
 
-import OmniSearch from './components/OmniSearch';
 import { VERIFICATION_FILTER, withVerificationParam, readVerificationParam, verificationSuffix } from './config/verificationFilter';
 import ClaudeConnectPanel from './components/ClaudeConnectPanel';
 import NukkadWardOverlay from './components/NukkadWardOverlay';
-import WardPickCard from './components/WardPickCard';
 import CommunityNearbySheet from './components/CommunityNearbySheet';
 import FirstVisitIntro, { hasSeenIntro } from './components/FirstVisitIntro';
 import ActiveNinjasPanel from './components/ActiveNinjasPanel';
+import {
+  INDIA_VIEW,
+  INDIA_FIT_BOUNDS,
+  WARD_MIN_ZOOM,
+  BOUNDARY_MODES,
+  WARD_FILL_LAYER_ID,
+  AC_FILL_LAYER_ID,
+  cityIdForLabel,
+  getCityFitBounds,
+  featureBbox,
+  ensureBoundaryLayers,
+  ensureWardSelectedLayers,
+  setSelectedWardFeature,
+  ensureCompareWardLayers,
+  setCompareWardFeatures,
+  findWardFeatureAt,
+  syncBoundaries,
+} from './geo/boundaries';
 
 // Dataset filters come from the data (/api/tiles/filters), never from a hardcoded list.
 // A selection key is "<category>::<subcategory>", or "<category>::*" for a whole category
@@ -106,10 +129,12 @@ const buildCitizenDefaultFilters = (categories = []) => {
   return [...new Set(keys)];
 };
 
+// Raw Category::Subcategory list. Encode ONCE at the URL (?category=encodeURIComponent(...)).
+// Encoding here AND again in the URL produced %253A / empty tiles. Do not piece-encode here.
 const buildDatasetFilterParam = (datasetFilters) => datasetFilters
   .map(key => {
     const [category, subcategory] = splitFacetKey(key);
-    return `${encodeURIComponent(category)}::${encodeURIComponent(subcategory)}`;
+    return `${category}::${subcategory}`;
   })
   .join(',');
 
@@ -210,13 +235,18 @@ const ISSUE_CONFIG = {
 const labelForName = (name, issueConfig = ISSUE_CONFIG) =>
   issueConfig[name]?.label || name;
 
+/** Focus cities for Explore (left panel + top picker) — places with strong coverage. */
 const CITIES = [
-  { name: 'Bangalore', lat: 12.9716, lon: 77.5946 },
+  { name: 'India', lat: INDIA_VIEW.center[1], lon: INDIA_VIEW.center[0], zoom: INDIA_VIEW.zoom },
+  { name: 'Bengaluru', lat: 12.9716, lon: 77.5946 },
   { name: 'Mysuru', lat: 12.2958, lon: 76.6394 },
   { name: 'Chennai', lat: 13.0827, lon: 80.2707 },
   { name: 'Delhi', lat: 28.6139, lon: 77.2090 },
-  { name: 'Punjab', lat: 31.1471, lon: 75.3412 },
+  { name: 'Jalandhar', lat: 31.3260, lon: 75.5762 },
+  { name: 'Patiala', lat: 30.3398, lon: 76.3869 },
 ];
+
+const FOCUS_CITIES = CITIES.filter((c) => c.name !== 'India');
 
 // Density-aware settle: zoom so the viewport shows ~minPoints datapoints.
 const DENSITY_ZOOM = {
@@ -411,7 +441,15 @@ export default function App() {
   // Dataset-level "Data Health" facet (names/labels live in src/config/verificationFilter.js)
   const [verificationFilters, setVerificationFilters] = useState([]);
   const [verificationDropdownOpen, setVerificationDropdownOpen] = useState(false);
-  const [isComparing, setIsComparing] = useState(false);
+  const [isComparing, setIsComparing] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('compare') === '1';
+    } catch {
+      return false;
+    }
+  });
+  // Bumped when MapLibre style + samaaj_points source are ready (fixes setTiles race + landing→map).
+  const [mapStyleReadyEpoch, setMapStyleReadyEpoch] = useState(0);
   const [activeViewport, setActiveViewport] = useState('A');
   const [mapCenters, setMapCenters] = useState({ A: null, B: null });
   const [regionAData, setRegionAData] = useState({ issues: [], actions: [], counts: {}, total: 0, filters: { categories: [], actionTypes: [] } });
@@ -445,13 +483,76 @@ export default function App() {
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
   const [selectedCity, setSelectedCity] = useState(CITIES[0]);
   const [showCityDropdown, setShowCityDropdown] = useState(false);
+  const [mapZoom, setMapZoom] = useState(INDIA_VIEW.zoom);
+  const [locateBusy, setLocateBusy] = useState(false);
+  /** Admin boundaries: off | wards | assembly (s1d-style). */
+  const [boundaryMode, setBoundaryMode] = useState('wards');
+  const [boundariesBusy, setBoundariesBusy] = useState(false);
+  /** Explore: ward/AC tapped on map → focused left panel */
+  const [selectedWard, setSelectedWard] = useState(null); // { kind, props, typeCounts, total, approx, ... }
+  const [boundaryTapHint, setBoundaryTapHint] = useState(() => {
+    try {
+      return sessionStorage.getItem('sd_boundary_tap_hint') !== '1';
+    } catch (_) {
+      return true;
+    }
+  });
+  /** Compare: wards (primary) | areas (dual-map fallback) */
+  const [compareMode, setCompareMode] = useState('wards');
+  const [compareWardA, setCompareWardA] = useState(null);
+  const [compareWardB, setCompareWardB] = useState(null);
+  const [locateCompareBusy, setLocateCompareBusy] = useState(false);
+  const [locateCompareError, setLocateCompareError] = useState('');
   const searchTimeoutRef = useRef(null);
   const densitySettleGenRef = useRef(0);
+  const boundariesSyncGenRef = useRef(0);
+  const pendingCityFitRef = useRef(null);
+  const wardClickBoundRef = useRef(false);
+  const isComparingRef = useRef(isComparing);
+  const isMobileRef = useRef(isMobile);
+  const compareModeRef = useRef(compareMode);
+  const compareWardARef = useRef(compareWardA);
+  const compareWardBRef = useRef(compareWardB);
+  const boundarySelectGenRef = useRef(0);
+  const compareWardCountsGenRef = useRef(0);
+  const selectBoundaryFeatureRef = useRef(null);
+  const assignCompareWardRef = useRef(null);
+
+  const dualMapCompare = isComparing && compareMode === 'areas';
 
   const openMobileTab = (tab) => {
     setActiveTab(tab);
     if (isMobile) setMobilePanelOpen(true);
   };
+
+  // Ensure landing CSS cannot leak onto the map shell (height:auto on #root kills MapLibre tiles).
+  useEffect(() => {
+    document.body.classList.remove('landing-active');
+    const root = document.getElementById('root');
+    const prev = {
+      htmlOverflow: document.documentElement.style.overflow,
+      bodyOverflow: document.body.style.overflow,
+      rootHeight: root?.style.height,
+    };
+    document.documentElement.style.height = '100%';
+    document.body.style.height = '100%';
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+    document.body.style.background = '#F6F5F2';
+    if (root) {
+      root.style.height = '100%';
+      root.style.background = '#F6F5F2';
+    }
+    return () => {
+      document.documentElement.style.overflow = prev.htmlOverflow;
+      document.body.style.overflow = prev.bodyOverflow;
+      document.body.style.background = '';
+      if (root) {
+        root.style.height = prev.rootHeight || '';
+        root.style.background = '';
+      }
+    };
+  }, []);
 
   // Keep maps sized correctly when the mobile chrome opens/closes or compare toggles.
   useEffect(() => {
@@ -577,25 +678,417 @@ export default function App() {
     });
   };
 
-  const handleCitySelect = (city) => {
+  const clearSelectedWard = () => {
+    boundarySelectGenRef.current += 1;
+    setSelectedWard(null);
+    if (mapInstance.current) setSelectedWardFeature(mapInstance.current, null);
+  };
+
+  const syncCompareWardHighlights = (wardA, wardB) => {
+    const map = mapInstance.current;
+    if (!map) return;
+    ensureCompareWardLayers(map, { beforeId: 'clusters-shadow' });
+    setCompareWardFeatures(
+      map,
+      wardA ? { properties: wardA.props, geometry: wardA.geometry } : null,
+      wardB ? { properties: wardB.props, geometry: wardB.geometry } : null
+    );
+  };
+
+  const clearCompareWards = () => {
+    compareWardCountsGenRef.current += 1;
+    setCompareWardA(null);
+    setCompareWardB(null);
+    compareWardARef.current = null;
+    compareWardBRef.current = null;
+    setLocateCompareError('');
+    if (mapInstance.current) {
+      ensureCompareWardLayers(mapInstance.current, { beforeId: 'clusters-shadow' });
+      setCompareWardFeatures(mapInstance.current, null, null);
+    }
+  };
+
+  const fitMapToCompareWards = (wardA, wardB) => {
+    const map = mapInstance.current;
+    if (!map) return;
+    const boxes = [wardA?.geometry, wardB?.geometry]
+      .map((g) => (g ? featureBbox(g) : null))
+      .filter(Boolean);
+    if (!boxes.length) return;
+    const west = Math.min(...boxes.map((b) => b.west));
+    const south = Math.min(...boxes.map((b) => b.south));
+    const east = Math.max(...boxes.map((b) => b.east));
+    const north = Math.max(...boxes.map((b) => b.north));
+    try {
+      map.fitBounds([[west, south], [east, north]], { padding: 64, duration: 900, maxZoom: 14 });
+    } catch (_) { /* ignore */ }
+  };
+
+  const fetchApproxCountsForGeometry = async (geometry) => {
+    const bbox = featureBbox(geometry);
+    const centerLng = bbox ? (bbox.west + bbox.east) / 2 : null;
+    const centerLat = bbox ? (bbox.south + bbox.north) / 2 : null;
+    if (!bbox) {
+      return { typeCounts: {}, total: 0, centerLat, centerLng };
+    }
+    const res = await fetch(
+      `${API_BASE}/api/tiles/bounds?west=${bbox.west}&south=${bbox.south}&east=${bbox.east}&north=${bbox.north}`
+    );
+    if (!res.ok) throw new Error('bounds failed');
+    const data = await res.json();
+    const typeCounts = {};
+    Object.entries(data.counts || {}).forEach(([type, count]) => {
+      const t = String(type || '');
+      if (!t || t === 'Action') return;
+      if (t.toLowerCase().includes('ninja')) return;
+      typeCounts[type] = count;
+    });
+    const totalFromTypes = Object.values(typeCounts).reduce((a, b) => a + b, 0);
+    return {
+      typeCounts,
+      total: totalFromTypes || data.total || 0,
+      centerLat,
+      centerLng,
+    };
+  };
+
+  const assignCompareWardFromFeature = async (feature) => {
+    if (!feature?.geometry || !mapInstance.current) return;
+    const props = feature.properties || {};
+    const geometry = feature.geometry;
+    const slot = !compareWardARef.current ? 'A' : 'B';
+    const gen = ++compareWardCountsGenRef.current;
+    const draft = {
+      kind: 'ward',
+      props,
+      geometry,
+      typeCounts: {},
+      total: 0,
+      approx: true,
+      centerLat: null,
+      centerLng: null,
+      nukkadUrl: props.nukkad_url || null,
+      loading: true,
+    };
+    if (slot === 'A') {
+      setCompareWardA(draft);
+      compareWardARef.current = draft;
+    } else {
+      setCompareWardB(draft);
+      compareWardBRef.current = draft;
+    }
+    syncCompareWardHighlights(
+      slot === 'A' ? draft : compareWardARef.current,
+      slot === 'B' ? draft : compareWardBRef.current
+    );
+    setActiveTab('area');
+    if (isMobileRef.current) setMobilePanelOpen(true);
+    setLocateCompareError('');
+
+    try {
+      const counts = await fetchApproxCountsForGeometry(geometry);
+      if (gen !== compareWardCountsGenRef.current) return;
+      const ready = { ...draft, ...counts, loading: false };
+      if (slot === 'A') {
+        setCompareWardA(ready);
+        compareWardARef.current = ready;
+      } else {
+        setCompareWardB(ready);
+        compareWardBRef.current = ready;
+      }
+      fitMapToCompareWards(compareWardARef.current, compareWardBRef.current);
+    } catch (err) {
+      console.error('Compare ward counts failed', err);
+      if (gen !== compareWardCountsGenRef.current) return;
+      const failed = { ...draft, loading: false };
+      if (slot === 'A') {
+        setCompareWardA(failed);
+        compareWardARef.current = failed;
+      } else {
+        setCompareWardB(failed);
+        compareWardBRef.current = failed;
+      }
+    }
+  };
+
+  const clearCompareWardSlot = (slot) => {
+    compareWardCountsGenRef.current += 1;
+    if (slot === 'A') {
+      setCompareWardA(null);
+      compareWardARef.current = null;
+    } else {
+      setCompareWardB(null);
+      compareWardBRef.current = null;
+    }
+    syncCompareWardHighlights(compareWardARef.current, compareWardBRef.current);
+  };
+
+  const startCompare = (mode = 'wards') => {
+    const prefillWard =
+      mode === 'wards'
+      && selectedWard
+      && selectedWard.kind !== 'assembly'
+      && selectedWard.geometry
+        ? {
+            type: 'Feature',
+            properties: selectedWard.props || {},
+            geometry: selectedWard.geometry,
+          }
+        : null;
+    clearSelectedWard();
+    clearCompareWards();
+    setCompareMode(mode);
+    compareModeRef.current = mode;
+    setLocateCompareError('');
+    setIsComparing(true);
+    setActiveTab('area');
+    if (isMobile) setMobilePanelOpen(true);
+    if (mode === 'wards') {
+      setBoundaryMode((prev) => (prev === 'off' ? 'wards' : prev));
+      if (mapInstance.current) {
+        ensureCompareWardLayers(mapInstance.current, { beforeId: 'clusters-shadow' });
+      }
+      if (prefillWard) {
+        // Defer so compare refs/mode are committed before assign
+        setTimeout(() => assignCompareWardRef.current?.(prefillWard), 0);
+      }
+    }
+  };
+
+  const handleCompareModeChange = (mode) => {
+    if (mode === compareMode) return;
+    setCompareMode(mode);
+    compareModeRef.current = mode;
+    setLocateCompareError('');
+    if (mode === 'wards') {
+      clearCompareWards();
+      setBoundaryMode((prev) => (prev === 'off' ? 'wards' : prev));
+    } else {
+      clearCompareWards();
+    }
+  };
+
+  const locateCompareWard = () => {
+    setLocateCompareError('');
+    if (!navigator.geolocation) {
+      setLocateCompareError('Location is not available in this browser.');
+      return;
+    }
+    setLocateCompareBusy(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const map = mapInstance.current;
+        try {
+          if (map) {
+            map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 12), duration: 1000 });
+            if (boundaryMode === 'off') setBoundaryMode('wards');
+            await syncBoundaries(map, {
+              mode: boundaryMode === 'off' ? 'wards' : boundaryMode,
+              preferredCityId: cityIdForLabel(selectedCity?.name),
+            });
+          }
+          const feature = await findWardFeatureAt(lng, lat, {
+            map,
+            preferredCityId: cityIdForLabel(selectedCity?.name),
+          });
+          if (!feature) {
+            setLocateCompareError('No ward here — zoom into a covered city or tap a ward on the map.');
+            return;
+          }
+          await assignCompareWardFromFeature(feature);
+        } catch (err) {
+          console.error('Locate compare ward failed', err);
+          setLocateCompareError('Could not resolve a ward for your location.');
+        } finally {
+          setLocateCompareBusy(false);
+        }
+      },
+      () => {
+        setLocateCompareBusy(false);
+        setLocateCompareError('Could not get your location. Allow access or tap a ward instead.');
+      },
+      { enableHighAccuracy: false, timeout: 12000 }
+    );
+  };
+
+  const dismissBoundaryTapHint = () => {
+    setBoundaryTapHint(false);
+    try {
+      sessionStorage.setItem('sd_boundary_tap_hint', '1');
+    } catch (_) { /* ignore */ }
+  };
+
+  /** Explore-only: tap ward or assembly → focused panel + approx bbox counts. */
+  const selectBoundaryFeature = async (kind, feature) => {
+    if (isComparingRef.current) return;
+    if (!feature?.geometry || !mapInstance.current) return;
+
+    const props = feature.properties || {};
+    const geometry = feature.geometry;
+    const map = mapInstance.current;
+    ensureWardSelectedLayers(map, { beforeId: 'clusters-shadow' });
+    setSelectedWardFeature(map, {
+      type: 'Feature',
+      properties: props,
+      geometry,
+    });
+    setActiveTab('area');
+    if (isMobileRef.current) setMobilePanelOpen(true);
+    dismissBoundaryTapHint();
+
+    const bbox = featureBbox(geometry);
+    const centerLng = bbox ? (bbox.west + bbox.east) / 2 : null;
+    const centerLat = bbox ? (bbox.south + bbox.north) / 2 : null;
+    const nukkadUrl = props.nukkad_url || null;
+    const gen = ++boundarySelectGenRef.current;
+
+    setSelectedWard({
+      kind,
+      props,
+      geometry,
+      typeCounts: {},
+      total: 0,
+      approx: true,
+      centerLat,
+      centerLng,
+      nukkadUrl,
+      loading: true,
+    });
+
+    if (!bbox) {
+      if (gen === boundarySelectGenRef.current) {
+        setSelectedWard((prev) => (prev ? { ...prev, loading: false } : null));
+      }
+      return;
+    }
+
+    try {
+      const res = await fetch(
+        `${API_BASE}/api/tiles/bounds?west=${bbox.west}&south=${bbox.south}&east=${bbox.east}&north=${bbox.north}`
+      );
+      if (!res.ok) throw new Error('bounds failed');
+      const data = await res.json();
+      if (gen !== boundarySelectGenRef.current) return;
+
+      const typeCounts = {};
+      Object.entries(data.counts || {}).forEach(([type, count]) => {
+        const t = String(type || '');
+        if (!t || t === 'Action') return;
+        if (t.toLowerCase().includes('ninja')) return;
+        typeCounts[type] = count;
+      });
+      const totalFromTypes = Object.values(typeCounts).reduce((a, b) => a + b, 0);
+
+      setSelectedWard({
+        kind,
+        props,
+        geometry,
+        typeCounts,
+        total: totalFromTypes || data.total || 0,
+        approx: true,
+        centerLat,
+        centerLng,
+        nukkadUrl,
+        loading: false,
+      });
+    } catch (err) {
+      console.error('Boundary bounds counts failed', err);
+      if (gen !== boundarySelectGenRef.current) return;
+      setSelectedWard((prev) => (prev ? { ...prev, loading: false } : null));
+    }
+  };
+
+  selectBoundaryFeatureRef.current = selectBoundaryFeature;
+  assignCompareWardRef.current = assignCompareWardFromFeature;
+  isComparingRef.current = isComparing;
+  isMobileRef.current = isMobile;
+  compareModeRef.current = compareMode;
+  compareWardARef.current = compareWardA;
+  compareWardBRef.current = compareWardB;
+
+  const handleCitySelect = async (city) => {
     setSelectedCity(city);
     setShowCityDropdown(false);
+    clearSelectedWard();
 
     const map = mapInstance.current;
     if (!map) return;
 
-    const gen = ++densitySettleGenRef.current;
-    const isCancelled = () => densitySettleGenRef.current !== gen;
+    // Cancel any in-flight density settle from locate / search
+    densitySettleGenRef.current += 1;
+
+    // India overview — full national frame (no density settle)
+    if (city.name === 'India' || Number.isFinite(city.zoom)) {
+      try {
+        map.fitBounds(INDIA_FIT_BOUNDS, { padding: 48, duration: 1200 });
+      } catch (_) {
+        map.flyTo({
+          center: [city.lon, city.lat],
+          zoom: Number.isFinite(city.zoom) ? city.zoom : INDIA_VIEW.zoom,
+          duration: 1200,
+        });
+      }
+      return;
+    }
+
+    // Focus cities: fit the whole municipal outline (not a dense neighbourhood pocket)
+    const cityId = cityIdForLabel(city.name);
+    try {
+      const bounds = cityId ? await getCityFitBounds(cityId) : null;
+      if (bounds) {
+        map.fitBounds(bounds, { padding: 56, duration: 1400, maxZoom: 12 });
+        return;
+      }
+    } catch (err) {
+      console.error('City fitBounds failed', err);
+    }
 
     map.flyTo({
       center: [city.lon, city.lat],
-      zoom: DENSITY_ZOOM.startZoom,
-      duration: 1500,
+      zoom: 11,
+      duration: 1400,
     });
+  };
 
-    settleZoomForDensity(map, { isCancelled }).catch((err) => {
-      console.error('Density settle failed', err);
-    });
+  const handleLocateMe = () => {
+    if (!navigator.geolocation) {
+      window.alert('Location is not available in this browser.');
+      return;
+    }
+    setLocateBusy(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocateBusy(false);
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        const map = mapInstance.current;
+        if (!map) return;
+        const gen = ++densitySettleGenRef.current;
+        const isCancelled = () => densitySettleGenRef.current !== gen;
+        map.flyTo({
+          center: [lon, lat],
+          zoom: DENSITY_ZOOM.startZoom,
+          duration: 1500,
+        });
+        settleZoomForDensity(map, { isCancelled }).catch((err) => {
+          console.error('Density settle failed', err);
+        });
+        // Best-effort: if near a focus city, mark it selected
+        const near = FOCUS_CITIES.find((c) => {
+          const dlat = Math.abs(c.lat - lat);
+          const dlon = Math.abs(c.lon - lon);
+          return dlat < 0.6 && dlon < 0.6;
+        });
+        if (near) setSelectedCity(near);
+      },
+      () => {
+        setLocateBusy(false);
+        window.alert('Could not get your location. Check permissions, or pick a city.');
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
+    );
   };
 
   const handleVerifyIssue = (category = null) => {
@@ -735,13 +1228,45 @@ export default function App() {
         console.error('🚨 [SamaajData Telemetry] FATAL: Map container has 0 width or height! The map will not render.');
       }
 
+      // Explore defaults to India overview.
+      // Home Try cities: ?city=bengaluru → fitBounds after load.
+      // Find / locate: ?lat=&lng= → local zoom (unless city is also set).
+      let startCenter = [...INDIA_VIEW.center];
+      let startZoom = INDIA_VIEW.zoom;
+      try {
+        const sp = new URLSearchParams(window.location.search);
+        const cityParam = (sp.get('city') || '').trim().toLowerCase();
+        const cityId = cityIdForLabel(cityParam);
+        const focus = FOCUS_CITIES.find(
+          (c) => cityIdForLabel(c.name) === cityId || c.name.toLowerCase() === cityParam
+        );
+        if (cityParam && (cityId || focus)) {
+          const match = focus || null;
+          if (match) {
+            setSelectedCity(match);
+            pendingCityFitRef.current = cityIdForLabel(match.name) || cityId;
+            startCenter = [match.lon, match.lat];
+            startZoom = 10;
+          } else if (cityId) {
+            pendingCityFitRef.current = cityId;
+          }
+        } else {
+          const lat = parseFloat(sp.get('lat'));
+          const lng = parseFloat(sp.get('lng'));
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            startCenter = [lng, lat];
+            startZoom = DENSITY_ZOOM.startZoom;
+          }
+        }
+      } catch (_) { /* keep India overview */ }
+
       mapInstance.current = new maplibregl.Map({
         container: mapRef.current,
-        style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
-        center: [77.5852, 12.9105],
-        zoom: 13,
+        style: 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json',
+        center: startCenter,
+        zoom: startZoom,
         pitch: 0,
-        maxZoom: 20 // 1% Google-Tier: Capped at crisp street level
+        maxZoom: 20, // 1% Google-Tier: Capped at crisp street level
       });
       mapInstance.current.on('error', (e) => {
         console.error('🚨 [SamaajData Telemetry] MAP ENGINE ERROR:', e.error || e);
@@ -759,13 +1284,22 @@ export default function App() {
       mapInstance.current.on('load', () => {
         console.log('✅ [SamaajData Telemetry] Base map style loaded successfully. Injecting vector tiles...');
 
-        // Generate and inject textures immediately
-        generateTextures(mapInstance.current);
+        // Landing → /map can mount with a 0×0 canvas until layout settles; force resize.
+        const map = mapInstance.current;
+        const bumpResize = () => { try { map.resize(); } catch (_) { /* ignore */ } };
+        bumpResize();
+        requestAnimationFrame(bumpResize);
+        setTimeout(bumpResize, 100);
+        setTimeout(bumpResize, 400);
 
-        // Add In-Memory Supercluster Vector Source
-        mapInstance.current.addSource('samaaj_points', {
+        // Generate and inject textures immediately
+        generateTextures(map);
+
+        // Always start with category=all so pins appear even if filter sync races.
+        // Citizen defaults are applied by the setTiles effect once the source exists.
+        map.addSource('samaaj_points', {
           type: 'vector',
-          tiles: [withVerificationParam(`${API_BASE}/api/tiles/{z}/{x}/{y}?category=${activeFilters.length > 0 ? encodeURIComponent(activeFilters.join(',')) : 'all'}&v=${Date.now()}`, verificationFilters)],
+          tiles: [withVerificationParam(`${TILE_API_BASE}/api/tiles/{z}/{x}/{y}?category=all&v=${Date.now()}`, verificationFilters)],
           minzoom: 0,
           maxzoom: 20 // 1% Google-Tier: Match map max zoom
         });
@@ -786,7 +1320,7 @@ export default function App() {
           }
         });
 
-        // Layer 2: Premium Dark Clusters (Matches original DOM styling)
+        // Layer 2: Clusters — ink on light Positron basemap
         mapInstance.current.addLayer({
           id: 'clusters',
           type: 'circle',
@@ -794,10 +1328,10 @@ export default function App() {
           'source-layer': 'samaaj_points',
           filter: ['has', 'point_count'],
           paint: {
-            'circle-color': '#121212', // Deep dark backdrop
+            'circle-color': '#16181D',
             'circle-radius': 22,
-            'circle-stroke-width': 1.5,
-            'circle-stroke-color': '#3f3f46', // zinc-700
+            'circle-stroke-width': 2,
+            'circle-stroke-color': '#FFFFFF',
             'circle-opacity': 0.95
           }
         });
@@ -1045,6 +1579,61 @@ export default function App() {
         });
 
         ensureWardPickLayer(mapInstance.current);
+        ensureBoundaryLayers(mapInstance.current, { beforeId: 'clusters-shadow' });
+        ensureWardSelectedLayers(mapInstance.current, { beforeId: 'clusters-shadow' });
+        syncBoundaries(mapInstance.current, {
+          mode: 'wards',
+          preferredCityId: cityIdForLabel(selectedCity?.name) || pendingCityFitRef.current,
+        }).then(async () => {
+          if (!mapInstance.current) return;
+          const cityId = pendingCityFitRef.current;
+          if (cityId) {
+            pendingCityFitRef.current = null;
+            try {
+              const bounds = await getCityFitBounds(cityId);
+              if (bounds) {
+                mapInstance.current.fitBounds(bounds, { padding: 56, duration: 1200, maxZoom: 12 });
+              }
+            } catch (err) {
+              console.error('Pending city fitBounds failed', err);
+            }
+            return;
+          }
+          // No city/lat deep-link: frame all of India
+          try {
+            const sp = new URLSearchParams(window.location.search);
+            if (!sp.get('lat') && !sp.get('lng') && !sp.get('city')) {
+              mapInstance.current.fitBounds(INDIA_FIT_BOUNDS, { padding: 48, duration: 0 });
+            }
+          } catch (_) { /* ignore */ }
+        }).catch(() => {});
+
+        if (!wardClickBoundRef.current) {
+          wardClickBoundRef.current = true;
+          ensureCompareWardLayers(mapInstance.current, { beforeId: 'clusters-shadow' });
+          const onBoundaryClick = (kind) => (e) => {
+            const feature = e.features?.[0];
+            if (!feature?.geometry) return;
+            if (e.originalEvent) e.originalEvent.cancelBubble = true;
+            if (isComparingRef.current && compareModeRef.current === 'wards' && kind === 'ward') {
+              assignCompareWardRef.current?.(feature);
+              return;
+            }
+            selectBoundaryFeatureRef.current?.(kind, feature);
+          };
+          const pointerIn = () => {
+            mapInstance.current.getCanvas().style.cursor = 'pointer';
+          };
+          const pointerOut = () => {
+            mapInstance.current.getCanvas().style.cursor = '';
+          };
+          mapInstance.current.on('click', WARD_FILL_LAYER_ID, onBoundaryClick('ward'));
+          mapInstance.current.on('click', AC_FILL_LAYER_ID, onBoundaryClick('assembly'));
+          mapInstance.current.on('mouseenter', WARD_FILL_LAYER_ID, pointerIn);
+          mapInstance.current.on('mouseleave', WARD_FILL_LAYER_ID, pointerOut);
+          mapInstance.current.on('mouseenter', AC_FILL_LAYER_ID, pointerIn);
+          mapInstance.current.on('mouseleave', AC_FILL_LAYER_ID, pointerOut);
+        }
 
         const recordPointerDownA = (e) => {
           if (e.point) mapPointerDownRef.current.A = { x: e.point.x, y: e.point.y };
@@ -1063,8 +1652,9 @@ export default function App() {
               mapInstance.current.getSource('spider-legs').setData({ type: 'FeatureCollection', features: [] });
               mapInstance.current.getSource('spider-points').setData({ type: 'FeatureCollection', features: [] });
             }
+            // Empty-map “See this ward” popup removed — use Boundaries → Wards + tap polygon.
             if (!wasMapDrag('A', e.point)) {
-              handleEmptyMapPick('A', e.lngLat);
+              setPickedPoint(null);
             }
           }
         });
@@ -1103,6 +1693,16 @@ export default function App() {
         mapInstance.current.on('mouseleave', 'clusters', pointerLeaves);
         mapInstance.current.on('mouseenter', 'spider-points-layer', pointerEnters);
         mapInstance.current.on('mouseleave', 'spider-points-layer', pointerLeaves);
+
+        // Re-run tile URL sync now that samaaj_points exists (citizen defaults often arrive earlier).
+        setMapStyleReadyEpoch((n) => n + 1);
+        try { setMapZoom(map.getZoom()); } catch (_) { /* ignore */ }
+        map.on('zoomend', () => {
+          try { setMapZoom(map.getZoom()); } catch (_) { /* ignore */ }
+        });
+        map.on('moveend', () => {
+          try { setMapZoom(map.getZoom()); } catch (_) { /* ignore */ }
+        });
       });
 
       // Context update is now handled by a separate useEffect
@@ -1144,7 +1744,10 @@ export default function App() {
       ? buildDatasetFilterParam(datasetFilters)
       : isActionOnlyView ? 'none' : 'all';
 
-    let newTilesUrl = `${API_BASE}/api/tiles/{z}/{x}/{y}?category=${encodeURIComponent(filtersParam)}&v=${Date.now()}`;
+    const categoryQs = (filtersParam === 'all' || filtersParam === 'none')
+      ? filtersParam
+      : encodeURIComponent(filtersParam);
+    let newTilesUrl = `${TILE_API_BASE}/api/tiles/{z}/{x}/{y}?category=${categoryQs}&v=${Date.now()}`;
     if (effectiveActionCat !== 'All Categories') newTilesUrl += `&actionCat=${encodeURIComponent(effectiveActionCat)}`;
     if (activeAreaActionTypeFilter !== 'All Types') newTilesUrl += `&actionType=${encodeURIComponent(activeAreaActionTypeFilter)}`;
     if (activeAreaTopicFilter !== 'All Topics') newTilesUrl += `&topic=${encodeURIComponent(activeAreaTopicFilter)}`;
@@ -1154,16 +1757,69 @@ export default function App() {
     // NEVER use setStyle(newStyle, {diff:true}) for tile URL changes — it risks dropping
     // spider-legs, spider-points, and other custom GeoJSON layers during the diff.
     source.setTiles([newTilesUrl]);
+    try { mapInstance.current.resize(); } catch (_) { /* ignore */ }
 
-  }, [activeFilters, datasetFilters, filterTree.version, selectedIssue, resolvedIssueIds, activeAreaActionFilter, activeAreaActionTypeFilter, activeAreaTopicFilter, verificationFilters]);
+  }, [activeFilters, datasetFilters, filterTree.version, selectedIssue, resolvedIssueIds, activeAreaActionFilter, activeAreaActionTypeFilter, activeAreaTopicFilter, verificationFilters, mapStyleReadyEpoch]);
+
+  // Boundaries: off | wards | assembly
+  useEffect(() => {
+    const preferredCityId = cityIdForLabel(selectedCity?.name);
+    let moveTimer = null;
+
+    const runSync = async (map) => {
+      if (!map) return;
+      ensureBoundaryLayers(map, {
+        beforeId: map === mapInstance2.current ? 'clusters-shadow-2' : 'clusters-shadow',
+      });
+      const gen = ++boundariesSyncGenRef.current;
+      if (boundaryMode !== 'off') setBoundariesBusy(true);
+      try {
+        await syncBoundaries(map, { mode: boundaryMode, preferredCityId });
+      } finally {
+        if (gen === boundariesSyncGenRef.current) setBoundariesBusy(false);
+      }
+    };
+
+    const maps = [mapInstance.current, dualMapCompare ? mapInstance2.current : null].filter(Boolean);
+    maps.forEach((m) => { runSync(m); });
+
+    const onMoveEnd = (map) => () => {
+      if (boundaryMode === 'off') return;
+      clearTimeout(moveTimer);
+      moveTimer = setTimeout(() => runSync(map), 280);
+    };
+
+    const cleanups = maps.map((m) => {
+      const handler = onMoveEnd(m);
+      m.on('moveend', handler);
+      return () => m.off('moveend', handler);
+    });
+
+    return () => {
+      clearTimeout(moveTimer);
+      cleanups.forEach((fn) => fn());
+    };
+  }, [boundaryMode, selectedCity, mapStyleReadyEpoch, isComparing, dualMapCompare]);
+
+  useEffect(() => {
+    clearSelectedWard();
+  }, [boundaryMode]);
+
+  useEffect(() => {
+    if (isComparing) {
+      clearSelectedWard();
+    } else {
+      clearCompareWards();
+    }
+  }, [isComparing]);
 
   // Map 2 Initialization Logic (Secondary Viewport)
   useEffect(() => {
-    if (isComparing && !mapInstance2.current && mapRef2.current) {
+    if (dualMapCompare && !mapInstance2.current && mapRef2.current) {
       console.log('🌍 [SamaajData Telemetry] Initializing Secondary MapLibre Engine...');
       mapInstance2.current = new maplibregl.Map({
         container: mapRef2.current,
-        style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
+        style: 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json',
         center: [77.6271, 12.9279], // Default to Koramangala
         zoom: 13,
         pitch: 0,
@@ -1175,9 +1831,12 @@ export default function App() {
         generateTextures(mapInstance2.current);
 
         const filtersParam = datasetFilters.length > 0 ? buildDatasetFilterParam(datasetFilters) : 'all';
+        const categoryQs = (filtersParam === 'all' || filtersParam === 'none')
+          ? filtersParam
+          : encodeURIComponent(filtersParam);
         mapInstance2.current.addSource('samaaj_points', {
           type: 'vector',
-          tiles: [withVerificationParam(`${API_BASE}/api/tiles/{z}/{x}/{y}?category=${encodeURIComponent(filtersParam)}&v=${Date.now()}`, verificationFilters)],
+          tiles: [withVerificationParam(`${TILE_API_BASE}/api/tiles/{z}/{x}/{y}?category=${categoryQs}&v=${Date.now()}`, verificationFilters)],
           minzoom: 0,
           maxzoom: 20
         });
@@ -1197,7 +1856,7 @@ export default function App() {
           }
         });
 
-        // Basic clustered look for Map 2
+        // Clusters on Map 2 — ink on light Positron basemap
         mapInstance2.current.addLayer({
           id: 'clusters-2',
           type: 'circle',
@@ -1205,10 +1864,10 @@ export default function App() {
           'source-layer': 'samaaj_points',
           filter: ['has', 'point_count'],
           paint: {
-            'circle-color': '#121212',
+            'circle-color': '#16181D',
             'circle-radius': 22,
-            'circle-stroke-width': 1.5,
-            'circle-stroke-color': '#3f3f46',
+            'circle-stroke-width': 2,
+            'circle-stroke-color': '#FFFFFF',
             'circle-opacity': 0.95
           }
         });
@@ -1453,6 +2112,11 @@ export default function App() {
         });
 
         ensureWardPickLayer(mapInstance2.current);
+        ensureBoundaryLayers(mapInstance2.current, { beforeId: 'clusters-shadow-2' });
+        syncBoundaries(mapInstance2.current, {
+          mode: 'wards',
+          preferredCityId: cityIdForLabel(selectedCity?.name),
+        }).catch(() => {});
 
         const recordPointerDownB = (e) => {
           if (e.point) mapPointerDownRef.current.B = { x: e.point.x, y: e.point.y };
@@ -1472,7 +2136,7 @@ export default function App() {
               mapInstance2.current.getSource('spider-points').setData({ type: 'FeatureCollection', features: [] });
             }
             if (!wasMapDrag('B', e.point)) {
-              handleEmptyMapPick('B', e.lngLat);
+              setPickedPoint(null);
             }
           }
         });
@@ -1517,11 +2181,11 @@ export default function App() {
       });
     }
 
-    if (!isComparing && mapInstance2.current) {
+    if (!dualMapCompare && mapInstance2.current) {
       mapInstance2.current.remove();
       mapInstance2.current = null;
     }
-  }, [isComparing]); // activeFilters handled separately below
+  }, [dualMapCompare]); // activeFilters handled separately below
 
   // Sync Map 2 Filters — mirrors Map 1 split logic exactly (primary vs secondary, all action params)
   useEffect(() => {
@@ -1541,7 +2205,10 @@ export default function App() {
       ? buildDatasetFilterParam(datasetFilters)
       : isActionOnlyView ? 'none' : 'all';
 
-    let newTilesUrl = `${API_BASE}/api/tiles/{z}/{x}/{y}?category=${encodeURIComponent(filtersParam)}&v=${Date.now()}`;
+    const categoryQs = (filtersParam === 'all' || filtersParam === 'none')
+      ? filtersParam
+      : encodeURIComponent(filtersParam);
+    let newTilesUrl = `${TILE_API_BASE}/api/tiles/{z}/{x}/{y}?category=${categoryQs}&v=${Date.now()}`;
     if (effectiveActionCat !== 'All Categories') newTilesUrl += `&actionCat=${encodeURIComponent(effectiveActionCat)}`;
     if (activeAreaActionTypeFilter !== 'All Types') newTilesUrl += `&actionType=${encodeURIComponent(activeAreaActionTypeFilter)}`;
     if (activeAreaTopicFilter !== 'All Topics') newTilesUrl += `&topic=${encodeURIComponent(activeAreaTopicFilter)}`;
@@ -1550,7 +2217,7 @@ export default function App() {
     // GOOGLE TIER: setTiles() — surgical URL swap, zero layer disruption (same fix as Map 1)
     source.setTiles([newTilesUrl]);
 
-  }, [activeFilters, datasetFilters, filterTree.version, activeAreaActionFilter, activeAreaActionTypeFilter, activeAreaTopicFilter, verificationFilters]);
+  }, [activeFilters, datasetFilters, filterTree.version, activeAreaActionFilter, activeAreaActionTypeFilter, activeAreaTopicFilter, verificationFilters, mapStyleReadyEpoch]);
 
   // Centralized Context Syncing (Ninjas & Area Issues)
   useEffect(() => {
@@ -1627,10 +2294,10 @@ export default function App() {
             });
           }
 
-          // Compare Areas v1 scorecard (bbox metrics); only needed while comparing
+          // Compare Areas scorecard (bbox metrics); dual-map / areas mode only
           let compareMetrics = null;
           let compareLoading = false;
-          if (isComparing) {
+          if (dualMapCompare) {
             compareLoading = true;
             try {
               const mRes = await fetch(
@@ -1692,7 +2359,7 @@ export default function App() {
       };
 
       fetchRegionData(mapInstance.current, 'A');
-      if (isComparing) fetchRegionData(mapInstance2.current, 'B');
+      if (dualMapCompare) fetchRegionData(mapInstance2.current, 'B');
     };
 
     updateGlobalContext();
@@ -1721,7 +2388,7 @@ export default function App() {
         mapInstance2.current.off('idle', onMoveEnd);
       }
     };
-  }, [isComparing, activeViewport, activeFilters]);
+  }, [isComparing, dualMapCompare, activeViewport, activeFilters]);
 
   // Click-outside handler for the Ninja dropdown
   useEffect(() => {
@@ -1827,15 +2494,6 @@ export default function App() {
     });
   };
 
-  const openWardAtPin = () => {
-    if (!pickedPoint) return;
-    setNukkadOverlay({
-      lat: pickedPoint.lat,
-      lng: pickedPoint.lng,
-      mode: 'pin',
-    });
-  };
-
   // Keep orange pin in sync with pickedPoint
   useEffect(() => {
     const sync = (map, mapKey) => {
@@ -1870,24 +2528,55 @@ export default function App() {
   const mobileViewportMetrics = summarizeViewportMetrics(activeAreaIssues, resolvedIssueIds, datasetFilters);
 
   return (
-    <div className={`flex flex-col h-screen w-screen bg-[#0A0A0A] overflow-hidden font-sans antialiased select-none text-white ${isMobile ? 'pb-[calc(4rem+env(safe-area-inset-bottom,0px))]' : ''}`}>
+    <div className={`flex flex-col h-screen w-screen bg-[#F6F5F2] overflow-hidden font-sans antialiased select-none text-[#16181D] ${isMobile ? 'pb-[calc(4rem+env(safe-area-inset-bottom,0px))]' : ''}`}>
       {/* --- TOP BAR --- */}
-      <nav className="h-14 md:h-[72px] px-3 md:px-6 flex items-center justify-between gap-2 border-b border-zinc-800 bg-[#0A0A0A] z-[2000] shrink-0">
-        <div className="flex items-center gap-2 shrink-0">
-          <h1 className="text-lg md:text-2xl font-black tracking-tighter text-white">
+      <nav className="h-14 md:h-[72px] px-3 md:px-6 flex items-center justify-between gap-2 border-b border-[#DCD9D2] bg-[#F6F5F2] z-[2000] shrink-0">
+        <div className="flex items-center gap-2 md:gap-3 shrink-0 min-w-0">
+          <a
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              const base = String(process.env.PUBLIC_URL || '').replace(/\/$/, '');
+              window.location.assign(`${base}/` || '/');
+            }}
+            className="text-lg md:text-2xl font-black tracking-tighter text-[#16181D] hover:opacity-80 transition-opacity"
+            aria-label="SamaajData Home"
+          >
             <span className="md:hidden">SD</span>
             <span className="hidden md:inline">SamaajData</span>
-          </h1>
+          </a>
+          {/* s1d-style Home / Explore / Compare — desktop */}
+          <div className="sd-nav-desktop !mr-0" aria-label="Main">
+            <a
+              href="/"
+              className="sd-nav-link"
+              onClick={(e) => {
+                e.preventDefault();
+                const base = String(process.env.PUBLIC_URL || '').replace(/\/$/, '');
+                window.location.assign(`${base}/` || '/');
+              }}
+            >
+              Home
+            </a>
+            <span className="sd-nav-current">Explore map</span>
+            <button
+              type="button"
+              className="sd-nav-link"
+              onClick={() => startCompare('wards')}
+            >
+              Compare
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 max-w-2xl mx-1 md:mx-12 min-w-0">
           <div className="relative flex flex-col z-[3000]">
-            <div className="relative flex items-center h-9 md:h-10 bg-zinc-900 border border-zinc-800 rounded-lg focus-within:border-zinc-600 focus-within:bg-zinc-800 transition-colors">
+            <div className="relative flex items-center h-9 md:h-10 bg-[#F1EFEA] border border-[#DCD9D2] rounded-lg focus-within:border-[#9C978D] focus-within:bg-white transition-colors">
               {/* City Dropdown Button */}
-              <div className="relative h-full flex items-center border-r border-zinc-800 shrink-0">
+              <div className="relative h-full flex items-center border-r border-[#DCD9D2] shrink-0">
                 <button
                   onClick={() => setShowCityDropdown(!showCityDropdown)}
-                  className="flex items-center gap-1 px-2 md:px-4 h-full text-[12px] md:text-[13px] font-medium text-zinc-300 hover:text-white transition-colors"
+                  className="flex items-center gap-1 px-2 md:px-4 h-full text-[12px] md:text-[13px] font-medium text-[#33363C] hover:text-[#16181D] transition-colors"
                 >
                   <MapPin className="w-3.5 h-3.5" />
                   <span className="max-w-[56px] md:max-w-none truncate">{selectedCity.name}</span>
@@ -1901,13 +2590,13 @@ export default function App() {
                       initial={{ opacity: 0, y: 5 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: 5 }}
-                      className="absolute top-full left-0 mt-2 w-48 bg-[#121212] border border-zinc-800 rounded-lg shadow-2xl overflow-hidden py-1 z-[4000]"
+                      className="absolute top-full left-0 mt-2 w-48 bg-white border border-[#DCD9D2] rounded-lg shadow-2xl overflow-hidden py-1 z-[4000]"
                     >
                       {CITIES.map((city) => (
                         <button
                           key={city.name}
                           onClick={() => handleCitySelect(city)}
-                          className="w-full px-4 py-2 text-left text-[13px] text-zinc-300 hover:bg-zinc-800/50 hover:text-white flex items-center justify-between transition-colors"
+                          className="w-full px-4 py-2 text-left text-[13px] text-[#33363C] hover:bg-[#F1EFEA] hover:text-[#16181D] flex items-center justify-between transition-colors"
                         >
                           {city.name}
                           {selectedCity.name === city.name && <Check className="w-3.5 h-3.5 text-emerald-500" />}
@@ -1920,7 +2609,7 @@ export default function App() {
 
               {/* Search Input */}
               <div className="relative flex-1 h-full">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#4B5059]" />
                 <input
                   ref={searchInputRef}
                   value={searchQuery}
@@ -1928,7 +2617,7 @@ export default function App() {
                   onFocus={() => { if (searchResults.length > 0) setShowSearchDropdown(true) }}
                   onBlur={() => setTimeout(() => setShowSearchDropdown(false), 200)}
                   placeholder="Search your area or a place"
-                  className="w-full h-full bg-transparent pl-10 pr-4 text-base text-zinc-200 focus:outline-none placeholder:text-zinc-500"
+                  className="w-full h-full bg-transparent pl-10 pr-4 text-base text-[#16181D] focus:outline-none placeholder:text-[#4B5059]"
                   style={{ fontSize: 16 }}
                 />
                 {isSearching && (
@@ -1943,16 +2632,16 @@ export default function App() {
                   initial={{ opacity: 0, y: 5 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 5 }}
-                  className="absolute top-full left-0 right-0 mt-2 bg-[#121212] border border-zinc-800 rounded-lg shadow-2xl overflow-hidden py-1 max-h-64 overflow-y-auto [&::-webkit-scrollbar]:hidden"
+                  className="absolute top-full left-0 right-0 mt-2 bg-white border border-[#DCD9D2] rounded-lg shadow-2xl overflow-hidden py-1 max-h-64 overflow-y-auto [&::-webkit-scrollbar]:hidden"
                 >
                   {searchResults.map((res, idx) => (
                     <div
                       key={idx}
                       onClick={() => handleSelectLocation(res)}
-                      className="px-4 py-2.5 hover:bg-zinc-800/50 cursor-pointer flex flex-col gap-0.5 border-b border-zinc-800/50 last:border-0 transition-colors"
+                      className="px-4 py-2.5 hover:bg-[#F1EFEA] cursor-pointer flex flex-col gap-0.5 border-b border-[#E8E5DE] last:border-0 transition-colors"
                     >
-                      <span className="text-[13px] font-medium text-zinc-200 truncate">{res.display_name.split(',')[0]}</span>
-                      <span className="text-[11px] text-zinc-500 truncate">{res.display_name.split(',').slice(1).join(',')}</span>
+                      <span className="text-[13px] font-medium text-[#16181D] truncate">{res.display_name.split(',')[0]}</span>
+                      <span className="text-[11px] text-[#4B5059] truncate">{res.display_name.split(',').slice(1).join(',')}</span>
                     </div>
                   ))}
                 </motion.div>
@@ -1972,12 +2661,12 @@ export default function App() {
             >
               <div className="flex-col items-end hidden sm:flex">
                 <span className="text-[10px] font-bold text-emerald-500 uppercase tracking-widest leading-none mb-1">Active Ninjas</span>
-                <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-400 bg-zinc-800/80 border border-zinc-700 rounded-full px-2 py-0.5 leading-none tabular-nums">
+                <span className="text-[9px] font-bold uppercase tracking-widest text-[#4B5059] bg-[#F1EFEA] border border-[#DCD9D2] rounded-full px-2 py-0.5 leading-none tabular-nums">
                   {activeNinjasLoading ? '…' : activeNinjasTotal > 0 ? `${activeNinjasTotal} here` : 'None here'}
                 </span>
               </div>
-              <div className={`w-10 h-10 rounded-full border-2 flex items-center justify-center bg-zinc-900 transition-colors ${activeNinjasTotal > 0 ? 'border-emerald-500/40 group-hover:border-emerald-400/70' : 'border-dashed border-zinc-700 group-hover:border-zinc-500'}`}>
-                <Users className={`w-4 h-4 ${activeNinjasTotal > 0 ? 'text-emerald-400' : 'text-zinc-500'}`} />
+              <div className={`w-10 h-10 rounded-full border-2 flex items-center justify-center bg-[#F1EFEA] transition-colors ${activeNinjasTotal > 0 ? 'border-emerald-500/40 group-hover:border-emerald-400/70' : 'border-dashed border-[#DCD9D2] group-hover:border-[#9C978D]'}`}>
+                <Users className={`w-4 h-4 ${activeNinjasTotal > 0 ? 'text-emerald-400' : 'text-[#4B5059]'}`} />
               </div>
             </button>
 
@@ -1988,7 +2677,7 @@ export default function App() {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 8, scale: 0.97 }}
                   transition={{ duration: 0.18, ease: 'easeOut' }}
-                  className="absolute top-[calc(100%+12px)] right-0 w-[min(320px,calc(100vw-1.5rem))] bg-[#121212] border border-zinc-800 rounded-2xl shadow-2xl z-[2500] overflow-hidden"
+                  className="absolute top-[calc(100%+12px)] right-0 w-[min(320px,calc(100vw-1.5rem))] bg-white border border-[#DCD9D2] rounded-2xl shadow-2xl z-[2500] overflow-hidden"
                 >
                   <ActiveNinjasPanel
                     ninjas={activeNinjas}
@@ -2002,7 +2691,7 @@ export default function App() {
             </AnimatePresence>
           </div>
 
-          <div className="h-6 w-[1px] bg-zinc-800 hidden sm:block" />
+          <div className="h-6 w-[1px] bg-[#DCD9D2] hidden sm:block" />
 
           {null}
         </div>
@@ -2010,51 +2699,49 @@ export default function App() {
 
       <main className="flex-1 flex overflow-hidden relative">
         {/* --- THIN SIDEBAR (GLOBAL NAVIGATION) — desktop only --- */}
-        <aside className="relative w-[64px] border-r border-zinc-800 bg-[#0A0A0A] hidden md:flex flex-col items-center py-6 gap-8 z-[2000] shrink-0">
+        <aside className="relative w-[64px] border-r border-[#DCD9D2] bg-[#F6F5F2] hidden md:flex flex-col items-center py-6 gap-8 z-[2000] shrink-0">
           <div className="flex flex-col gap-6 items-center">
             <button
               onClick={() => setActiveTab('area')}
-              className={`p-2 rounded-lg transition-colors relative group ${activeTab === 'area' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+              className={`p-2 rounded-lg transition-colors relative group ${activeTab === 'area' ? 'bg-[#16181D] text-white' : 'text-[#4B5059] hover:text-[#33363C]'}`}
             >
               <MapIcon className="w-5 h-5" />
-              <span className="absolute left-full ml-4 px-2 py-1 bg-zinc-800 text-white text-xs font-bold rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-[3000]">
+              <span className="absolute left-full ml-4 px-2 py-1 bg-[#16181D] text-white text-xs font-bold rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-[3000]">
                 Explore Map
               </span>
             </button>
             <button
               onClick={() => setActiveTab('assistant')}
-              className={`p-2 rounded-lg transition-colors relative group ${activeTab === 'assistant' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+              className={`p-2 rounded-lg transition-colors relative group ${activeTab === 'assistant' ? 'bg-[#16181D] text-white' : 'text-[#4B5059] hover:text-[#33363C]'}`}
             >
               <Sparkles className="w-5 h-5" />
-              <span className="absolute left-full ml-4 px-2 py-1 bg-zinc-800 text-white text-xs font-bold rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-[3000]">
+              <span className="absolute left-full ml-4 px-2 py-1 bg-[#16181D] text-white text-xs font-bold rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-[3000]">
                 Ask about data
               </span>
             </button>
-            <div className="w-8 h-px bg-zinc-800 my-2" />
+            <div className="w-8 h-px bg-[#DCD9D2] my-2" />
             <button
               onClick={() => setActiveTab('home')}
-              className={`p-2 rounded-lg transition-colors relative group ${activeTab === 'home' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+              className={`p-2 rounded-lg transition-colors relative group ${activeTab === 'home' ? 'bg-[#16181D] text-white' : 'text-[#4B5059] hover:text-[#33363C]'}`}
             >
               <Info className="w-5 h-5" />
-              <span className="absolute left-full ml-4 px-2 py-1 bg-zinc-800 text-white text-xs font-bold rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-[3000]">
+              <span className="absolute left-full ml-4 px-2 py-1 bg-[#16181D] text-white text-xs font-bold rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-[3000]">
                 About SamaajData
               </span>
             </button>
             <button
               onClick={() => {
                 if (isComparing) {
-                  // Stay in compare — open Explore panel (scorecard); exit only via Done comparing
                   setActiveTab('area');
                   return;
                 }
-                setIsComparing(true);
-                setActiveTab('area');
+                startCompare('wards');
               }}
-              className={`p-2 rounded-lg transition-colors relative group ${isComparing ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+              className={`p-2 rounded-lg transition-colors relative group ${isComparing ? 'bg-[#16181D] text-white' : 'text-[#4B5059] hover:text-[#33363C]'}`}
             >
               <Columns2 className="w-5 h-5" />
-              <span className="absolute left-full ml-4 px-2 py-1 bg-zinc-800 text-white text-xs font-bold rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-[3000]">
-                {isComparing ? 'Compare scorecard' : 'Compare areas'}
+              <span className="absolute left-full ml-4 px-2 py-1 bg-[#16181D] text-white text-xs font-bold rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-[3000]">
+                {isComparing ? 'Compare scorecard' : 'Compare wards'}
               </span>
             </button>
           </div>
@@ -2064,20 +2751,20 @@ export default function App() {
         <section
           className={
             isMobile
-              ? `fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] z-[2000] h-[min(72vh,640px)] bg-[#121212] border-t border-zinc-800 rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.55)] flex flex-col overflow-hidden transition-transform duration-300 ease-out ${mobilePanelOpen ? 'translate-y-0' : 'translate-y-[calc(100%+5rem)] pointer-events-none'
+              ? `fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] z-[2000] h-[min(72vh,640px)] bg-white border-t border-[#DCD9D2] rounded-t-3xl shadow-[0_-12px_40px_rgba(22,24,29,0.12)] flex flex-col overflow-hidden transition-transform duration-300 ease-out ${mobilePanelOpen ? 'translate-y-0' : 'translate-y-[calc(100%+5rem)] pointer-events-none'
               }`
-              : 'w-[clamp(420px,30vw,480px)] border-r border-zinc-800 bg-[#121212] flex flex-col z-[1000] shrink-0 overflow-hidden relative'
+              : 'w-[clamp(420px,30vw,480px)] border-r border-[#DCD9D2] bg-white flex flex-col z-[1000] shrink-0 overflow-hidden relative'
           }
           aria-hidden={isMobile && !mobilePanelOpen}
         >
           {isMobile && (
             <div className="relative flex items-center justify-end px-3 pt-3 pb-1 shrink-0">
-              <div className="absolute left-1/2 -translate-x-1/2 top-2 w-10 h-1 rounded-full bg-zinc-700" />
+              <div className="absolute left-1/2 -translate-x-1/2 top-2 w-10 h-1 rounded-full bg-[#DCD9D2]" />
               <button
                 type="button"
                 onClick={() => setMobilePanelOpen(false)}
                 aria-label="Close panel"
-                className="p-2 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-800"
+                className="p-2 rounded-full text-[#4B5059] hover:text-[#16181D] hover:bg-[#F1EFEA]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2094,12 +2781,12 @@ export default function App() {
                   transition={{ duration: 0.2 }}
                   className="p-8 flex flex-col gap-6 h-full overflow-y-auto absolute inset-0"
                 >
-                  <div className="w-10 h-10 rounded-full bg-zinc-800 flex items-center justify-center shrink-0">
-                    <Info className="w-5 h-5 text-zinc-300" />
+                  <div className="w-10 h-10 rounded-full bg-[#16181D] flex items-center justify-center shrink-0">
+                    <Info className="w-5 h-5 text-white" />
                   </div>
                   <div>
-                    <h2 className="text-lg font-medium text-zinc-100 mb-2">Welcome to SamaajData</h2>
-                    <p className="text-sm text-zinc-400 leading-relaxed font-normal">
+                    <h2 className="text-lg font-medium text-[#16181D] mb-2">Welcome to SamaajData</h2>
+                    <p className="text-sm text-[#4B5059] leading-relaxed font-normal">
                       Samaaj Data exists in service of citizens who choose to act. When a person decides to fix the potholes on their street, map a garbage dump, or understand flooding in their neighbourhood, they need more than intent, they need data, community, and solutions. Samaaj Data equips them with these essentials so that civic and climate action can begin anywhere, by anyone.
                     </p>
                   </div>
@@ -2150,9 +2837,38 @@ export default function App() {
                   resolvedIssueIds={resolvedIssueIds}
                   isComparing={isComparing}
                   setIsComparing={setIsComparing}
+                  onStartCompare={() => startCompare('wards')}
+                  compareMode={compareMode}
+                  onCompareModeChange={handleCompareModeChange}
+                  compareWardA={compareWardA}
+                  compareWardB={compareWardB}
+                  onClearCompareWard={clearCompareWardSlot}
+                  onLocateCompareWard={locateCompareWard}
+                  locateCompareBusy={locateCompareBusy}
+                  locateCompareError={locateCompareError}
                   datasetFilters={datasetFilters}
                   onBackToMaps={() => setMobilePanelOpen(false)}
                   neighbourhoodLabel={neighbourhoodLabel}
+                  mapZoom={mapZoom}
+                  selectedCity={selectedCity}
+                  focusCities={FOCUS_CITIES}
+                  onCitySelect={handleCitySelect}
+                  onLocateMe={handleLocateMe}
+                  locateBusy={locateBusy}
+                  onShowIndia={() => handleCitySelect(CITIES[0])}
+                  onOpenActiveCitizens={() => setNinjaDropdownOpen(true)}
+                  activeCitizensTotal={activeNinjasTotal}
+                  activeCitizensLoading={activeNinjasLoading}
+                  selectedWard={selectedWard}
+                  onClearSelectedWard={clearSelectedWard}
+                  onOpenWardNukkad={(ward) => {
+                    const target = ward || selectedWard;
+                    const lat = target?.centerLat;
+                    const lng = target?.centerLng;
+                    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+                    const url = target?.nukkadUrl || target?.props?.nukkad_url || undefined;
+                    setNukkadOverlay({ lat, lng, mode: 'pin', url });
+                  }}
                   onIssueSelect={async (id) => {
                     setActiveTab('problem');
                     try {
@@ -2178,18 +2894,18 @@ export default function App() {
                   transition={{ duration: 0.2 }}
                   className="p-8 flex flex-col items-center justify-center h-full text-center absolute inset-0"
                 >
-                  <div className="w-16 h-16 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center mb-6">
-                    <MapPin className="w-6 h-6 text-zinc-500" />
+                  <div className="w-16 h-16 rounded-full bg-[#F1EFEA] border border-[#DCD9D2] flex items-center justify-center mb-6">
+                    <MapPin className="w-6 h-6 text-[#4B5059]" />
                   </div>
-                  <h2 className="text-lg font-medium text-zinc-300 mb-2">Tap a pin on the map</h2>
-                  <p className="text-sm text-zinc-500 leading-relaxed max-w-[260px]">
+                  <h2 className="text-lg font-medium text-[#33363C] mb-2">Tap a pin on the map</h2>
+                  <p className="text-sm text-[#4B5059] leading-relaxed max-w-[260px]">
                     Pin details open here — a short summary first, then full data if you need it.
                   </p>
                   {isMobile && (
                     <button
                       type="button"
                       onClick={() => setMobilePanelOpen(false)}
-                      className="mt-6 min-h-[44px] px-5 rounded-xl border border-zinc-700 text-sm font-semibold text-zinc-200 hover:bg-zinc-800/60 transition-colors"
+                      className="mt-6 min-h-[44px] px-5 rounded-xl border border-[#DCD9D2] text-sm font-semibold text-[#16181D] hover:bg-[#F1EFEA] transition-colors"
                     >
                       Show map
                     </button>
@@ -2205,32 +2921,32 @@ export default function App() {
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: 0.15 }}
-                  className="flex flex-col h-full absolute inset-0 bg-[#121212] z-10 overflow-hidden"
+                  className="flex flex-col h-full absolute inset-0 bg-white z-10 overflow-hidden"
                 >
                   {/* Skeleton Image */}
-                  <div className="w-full h-64 bg-zinc-900 shrink-0 relative overflow-hidden">
-                    <div className="absolute inset-0 bg-gradient-to-r from-zinc-900 via-zinc-800 to-zinc-900 animate-[shimmer_1.5s_ease-in-out_infinite]" style={{ backgroundSize: '200% 100%' }} />
+                  <div className="w-full h-64 bg-[#F1EFEA] shrink-0 relative overflow-hidden">
+                    <div className="absolute inset-0 bg-gradient-to-r from-[#F1EFEA] via-[#E8E5DE] to-[#F1EFEA] animate-[shimmer_1.5s_ease-in-out_infinite]" style={{ backgroundSize: '200% 100%' }} />
                     {/* Loading indicator overlay */}
                     <div className="absolute inset-0 flex items-center justify-center">
-                      <div className="w-8 h-8 rounded-full border-2 border-zinc-700 border-t-white animate-spin opacity-60" />
+                      <div className="w-8 h-8 rounded-full border-2 border-[#DCD9D2] border-t-[#16181D] animate-spin opacity-60" />
                     </div>
                   </div>
                   {/* Skeleton Content */}
                   <div className="p-6 flex flex-col gap-5">
                     <div className="flex flex-col gap-2">
-                      <div className="h-7 w-3/4 bg-zinc-800 rounded-lg animate-pulse" />
-                      <div className="h-4 w-full bg-zinc-900 rounded-lg animate-pulse" />
-                      <div className="h-4 w-2/3 bg-zinc-900 rounded-lg animate-pulse" />
+                      <div className="h-7 w-3/4 bg-[#E8E5DE] rounded-lg animate-pulse" />
+                      <div className="h-4 w-full bg-[#F1EFEA] rounded-lg animate-pulse" />
+                      <div className="h-4 w-2/3 bg-[#F1EFEA] rounded-lg animate-pulse" />
                     </div>
                     <div className="grid grid-cols-2 gap-4">
-                      <div className="h-20 bg-zinc-900/60 border border-zinc-800 rounded-2xl animate-pulse" />
-                      <div className="h-20 bg-zinc-900/60 border border-zinc-800 rounded-2xl animate-pulse" />
+                      <div className="h-20 bg-[#F1EFEA] border border-[#DCD9D2] rounded-2xl animate-pulse" />
+                      <div className="h-20 bg-[#F1EFEA] border border-[#DCD9D2] rounded-2xl animate-pulse" />
                     </div>
                     <div className="flex flex-col gap-3">
-                      <div className="h-4 w-1/2 bg-zinc-900 rounded animate-pulse" />
-                      <div className="h-16 bg-zinc-900/40 border border-emerald-900/20 rounded-2xl animate-pulse" />
-                      <div className="h-16 bg-zinc-900/40 border border-indigo-900/20 rounded-2xl animate-pulse" />
-                      <div className="h-16 bg-zinc-900/40 border border-amber-900/20 rounded-2xl animate-pulse" />
+                      <div className="h-4 w-1/2 bg-[#F1EFEA] rounded animate-pulse" />
+                      <div className="h-16 bg-[#F1EFEA]/40 border border-emerald-900/20 rounded-2xl animate-pulse" />
+                      <div className="h-16 bg-[#F1EFEA]/40 border border-indigo-900/20 rounded-2xl animate-pulse" />
+                      <div className="h-16 bg-[#F1EFEA]/40 border border-amber-900/20 rounded-2xl animate-pulse" />
                     </div>
                   </div>
                   <style>{`
@@ -2272,18 +2988,18 @@ export default function App() {
         </section>
 
         {/* --- MAP ENGINE (Dual WebGL Architecture) --- */}
-        <div className="flex-1 relative bg-[#0A0A0A] z-0 flex" style={{ width: '100%', height: '100%' }}>
+        <div className="flex-1 relative bg-[#F6F5F2] z-0 flex" style={{ width: '100%', height: '100%' }}>
 
           {/* Primary Viewport (Map 1) */}
           <motion.div
-            className={isMobile && isComparing ? 'absolute inset-0' : 'relative h-full'}
+            className={isMobile && dualMapCompare ? 'absolute inset-0' : 'relative h-full'}
             onMouseEnter={() => !isMobile && setActiveViewport('A')}
             animate={{
-              width: isComparing && !isMobile ? '50%' : '100%',
-              opacity: isMobile && isComparing && activeViewport !== 'A' ? 0 : 1,
+              width: dualMapCompare && !isMobile ? '50%' : '100%',
+              opacity: isMobile && dualMapCompare && activeViewport !== 'A' ? 0 : 1,
             }}
             style={
-              isMobile && isComparing
+              isMobile && dualMapCompare
                 ? { pointerEvents: activeViewport === 'A' ? 'auto' : 'none', zIndex: activeViewport === 'A' ? 2 : 1 }
                 : undefined
             }
@@ -2291,9 +3007,9 @@ export default function App() {
           >
             <div ref={mapRef} className="absolute inset-0 z-0" style={{ width: '100%', height: '100%', display: 'block' }} />
 
-            {/* Primary Viewport Badge (only visible in comparison mode on desktop) */}
+            {/* Primary Viewport Badge (areas compare on desktop) */}
             <AnimatePresence>
-              {isComparing && !isMobile && (
+              {dualMapCompare && !isMobile && (
                 <motion.div
                   initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }}
                   className="absolute bottom-6 left-1/2 -translate-x-1/2 px-5 py-2 rounded-full bg-white shadow-2xl z-[400] pointer-events-none"
@@ -2304,9 +3020,9 @@ export default function App() {
             </AnimatePresence>
           </motion.div>
 
-          {/* Secondary Viewport (Map 2) */}
+          {/* Secondary Viewport (Map 2) — map-areas compare only */}
           <AnimatePresence>
-            {isComparing && (
+            {dualMapCompare && (
               <motion.div
                 initial={isMobile ? { opacity: 0 } : { width: '0%', opacity: 0 }}
                 animate={
@@ -2319,8 +3035,8 @@ export default function App() {
                 onMouseEnter={() => !isMobile && setActiveViewport('B')}
                 className={
                   isMobile
-                    ? 'absolute inset-0 bg-[#0A0A0A]'
-                    : 'relative h-full flex-shrink-0 bg-[#0A0A0A]'
+                    ? 'absolute inset-0 bg-[#F6F5F2]'
+                    : 'relative h-full flex-shrink-0 bg-[#F6F5F2]'
                 }
                 style={
                   isMobile
@@ -2361,8 +3077,8 @@ export default function App() {
             </div>
           )}
 
-          {/* Mobile compare half-sheet */}
-          {isMobile && isComparing && !mobilePanelOpen && (
+          {/* Mobile compare half-sheet — map-areas mode only */}
+          {isMobile && dualMapCompare && !mobilePanelOpen && (
             <CompareMobileSheet
               activeViewport={activeViewport}
               onSelectViewport={setActiveViewport}
@@ -2377,16 +3093,27 @@ export default function App() {
               mapCenters={mapCenters}
             />
           )}
-
-          <AnimatePresence>
-            {pickedPoint && !nukkadOverlay && (
-              <WardPickCard
-                isMobile={isMobile}
-                onSeeWard={openWardAtPin}
-                onClose={() => setPickedPoint(null)}
-              />
-            )}
-          </AnimatePresence>
+          {isMobile && isComparing && compareMode === 'wards' && !mobilePanelOpen && (
+            <div className="fixed left-3 right-3 z-[2050] bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('area');
+                  setMobilePanelOpen(true);
+                }}
+                className="w-full min-h-[48px] rounded-xl border border-[#DCD9D2] bg-white/95 backdrop-blur-md shadow-lg px-4 text-sm font-semibold text-[#16181D] flex items-center justify-between gap-3"
+              >
+                <span>
+                  {!compareWardA
+                    ? 'Tap a ward · Compare'
+                    : !compareWardB
+                      ? 'Tap Ward B · Compare'
+                      : 'View ward scorecard'}
+                </span>
+                <span className="text-[#C2410C] text-xs font-bold uppercase tracking-wide">Open</span>
+              </button>
+            </div>
+          )}
 
           {/* Places/Issues strip — fixed above bottom nav so iPhone Chrome can’t clip it */}
           {isMobile && mapToolsRevealed && !mobilePanelOpen && !pickedPoint && !viewportStripHidden && !isComparing && (
@@ -2419,7 +3146,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setViewportStripHidden(false)}
-              className={`fixed left-3 z-[2050] text-[10px] font-bold uppercase tracking-widest text-zinc-400 bg-black/90 border border-zinc-700 rounded-full px-3 py-1.5 ${isComparing ? 'top-[calc(3.75rem+env(safe-area-inset-top,0px))]' : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]'}`}
+              className={`fixed left-3 z-[2050] text-[10px] font-bold uppercase tracking-widest text-[#4B5059] bg-white/95 border border-[#DCD9D2] rounded-full px-3 py-1.5 ${isComparing ? 'top-[calc(3.75rem+env(safe-area-inset-top,0px))]' : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]'}`}
             >
               Show places
             </button>
@@ -2429,7 +3156,7 @@ export default function App() {
           {verificationFilters.length > 0 && verificationOptions.length > 0 &&
             verificationOptions.filter(o => verificationFilters.includes(o.name)).every(o => o.count === 0) && (
               <div className="absolute inset-0 z-[400] flex items-center justify-center pointer-events-none">
-                <div className="px-4 py-2 rounded-full bg-black/85 border border-zinc-700 text-sm text-zinc-300 shadow-2xl">
+                <div className="px-4 py-2 rounded-full bg-white/95 border border-[#DCD9D2] text-sm text-[#33363C] shadow-2xl">
                   {VERIFICATION_FILTER.emptyText(
                     (VERIFICATION_FILTER.values[verificationFilters[0]] || { label: verificationFilters[0] }).label
                   )}
@@ -2439,29 +3166,78 @@ export default function App() {
 
           {/* Zoom controls — deferred until map tools reveal; hide on mobile while layers open */}
           {mapToolsRevealed && !(isMobile && datasetDropdownOpen) && (
-            <div className={`absolute right-3 md:right-6 z-[600] flex flex-col rounded-2xl overflow-hidden border border-zinc-700 bg-black/80 backdrop-blur-md shadow-2xl ${isMobile ? (isComparing && !mobilePanelOpen ? 'bottom-[calc(4rem+env(safe-area-inset-bottom,0px)+12.5rem)]' : 'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))]') : 'bottom-28'}`}>
+            <div className={`absolute right-3 md:right-6 z-[600] flex flex-col rounded-2xl overflow-hidden border border-[#DCD9D2] bg-white/95 backdrop-blur-md shadow-2xl ${isMobile ? (isComparing && !mobilePanelOpen ? 'bottom-[calc(4rem+env(safe-area-inset-bottom,0px)+12.5rem)]' : 'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))]') : 'bottom-6'}`}>
               <button
                 onClick={() => (isComparing && activeViewport === 'B' ? mapInstance2.current : mapInstance.current)?.zoomIn()}
                 title="Zoom in"
                 aria-label="Zoom in"
-                className="w-10 h-10 flex items-center justify-center text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                className="w-10 h-10 flex items-center justify-center text-[#33363C] hover:text-[#16181D] hover:bg-[#F1EFEA] transition-colors"
               >
                 <Plus className="w-4 h-4" />
               </button>
-              <div className="h-px bg-zinc-700" />
+              <div className="h-px bg-[#DCD9D2]" />
               <button
                 onClick={() => (isComparing && activeViewport === 'B' ? mapInstance2.current : mapInstance.current)?.zoomOut()}
                 title="Zoom out"
                 aria-label="Zoom out"
-                className="w-10 h-10 flex items-center justify-center text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                className="w-10 h-10 flex items-center justify-center text-[#33363C] hover:text-[#16181D] hover:bg-[#F1EFEA] transition-colors"
               >
                 <Minus className="w-4 h-4" />
               </button>
             </div>
           )}
 
-          {/* Map Filters Overlay — z-[600] ensures dropdown outranks OmniSearch */}
+          {/* Map Filters Overlay */}
           <div className={`absolute z-[600] flex flex-wrap items-center gap-2 ${isMobile ? 'top-3 left-3 right-3 max-w-none' : 'top-6 left-6 max-w-[calc(100%-3rem)]'}`}>
+            {/* Boundaries — Off | Wards | Assembly (s1d-style) */}
+            <div className="flex flex-col gap-1.5 max-w-full">
+              <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-full border border-[#DCD9D2] bg-white/95 backdrop-blur-md shadow-sm w-max max-w-full">
+                <Hexagon className="w-3.5 h-3.5 text-[#4B5059] ml-1.5 shrink-0" />
+                <span className="text-[11px] font-semibold text-[#4B5059] pr-1 hidden sm:inline">Boundaries</span>
+                {BOUNDARY_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setBoundaryMode(m.id)}
+                    className={`px-2.5 py-1 rounded-full text-xs font-semibold transition-colors ${
+                      boundaryMode === m.id
+                        ? 'bg-[#16181D] text-white'
+                        : 'text-[#33363C] hover:bg-[#F1EFEA]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+                {boundariesBusy && boundaryMode !== 'off' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#4B5059] mr-1" />
+                ) : null}
+              </div>
+              {boundaryMode !== 'off' && !isComparing && (
+                <p className="text-[11px] text-[#4B5059] px-1 leading-snug">
+                  {boundaryMode === 'wards'
+                    ? 'Tap a ward for details'
+                    : 'Tap a constituency for details'}
+                </p>
+              )}
+              {boundaryTapHint && boundaryMode !== 'off' && !isComparing && !selectedWard && (
+                <div className="flex items-start gap-2 max-w-sm px-3 py-2.5 rounded-xl border border-[#DCD9D2] bg-white/95 backdrop-blur-md shadow-sm">
+                  <p className="text-xs text-[#33363C] leading-relaxed flex-1">
+                    {boundaryMode === 'wards'
+                      ? 'Tap any ward on the map to see its name, facts, and what’s nearby.'
+                      : 'Tap any assembly constituency for its name, MLA, and what’s nearby.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={dismissBoundaryTapHint}
+                    className="shrink-0 text-[11px] font-semibold text-[#4B5059] hover:text-[#16181D] px-1"
+                    aria-label="Dismiss hint"
+                  >
+                    Got it
+                  </button>
+                </div>
+              )}
+            </div>
+
             {/* Dataset filter: categories → subcategories, built from the data */}
             <div className="relative" ref={datasetDropdownRef}>
               <button
@@ -2472,8 +3248,8 @@ export default function App() {
                   if (next) { setVerificationDropdownOpen(false); setDropdownOpen(false); }
                 }}
                 className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-colors border ${datasetFilters.length > 0 || verificationFilters.length > 0 || datasetDropdownOpen
-                    ? 'bg-zinc-100 text-zinc-900 border-zinc-100 shadow-md'
-                    : 'bg-black/80 backdrop-blur-md text-zinc-300 border-zinc-700 hover:border-zinc-500 hover:bg-black'
+                    ? 'bg-[#16181D] text-white border-[#16181D] shadow-md'
+                    : 'bg-white/95 backdrop-blur-md text-[#33363C] border-[#DCD9D2] hover:border-[#9C978D] hover:bg-[#F6F5F2]'
                   }`}
               >
                 <Layers className="w-4 h-4" />
@@ -2494,7 +3270,7 @@ export default function App() {
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.15 }}
-                    className="fixed inset-0 z-[690] bg-black/55"
+                    className="fixed inset-0 z-[690] bg-[#F6F5F2]/55"
                     onClick={() => setDatasetDropdownOpen(false)}
                   />
                 )}
@@ -2509,18 +3285,18 @@ export default function App() {
                     transition={{ duration: 0.18 }}
                     className={
                       isMobile
-                        ? 'fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] z-[700] max-h-[min(68dvh,560px)] bg-[#121212] border border-zinc-800 border-b-0 rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.55)] overflow-hidden flex flex-col'
-                        : 'absolute top-full mt-2 left-0 w-[min(340px,calc(100vw-1.5rem))] max-h-[min(70vh,640px)] bg-[#121212] border border-zinc-800 rounded-xl shadow-2xl overflow-hidden z-[700] flex flex-col'
+                        ? 'fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] z-[700] max-h-[min(68dvh,560px)] bg-white border border-[#DCD9D2] border-b-0 rounded-t-3xl shadow-[0_-12px_40px_rgba(22,24,29,0.12)] overflow-hidden flex flex-col'
+                        : 'absolute top-full mt-2 left-0 w-[min(340px,calc(100vw-1.5rem))] max-h-[min(70vh,640px)] bg-white border border-[#DCD9D2] rounded-xl shadow-2xl overflow-hidden z-[700] flex flex-col'
                     }
                   >
                     {isMobile && (
                       <div className="relative flex items-center justify-center px-3 pt-3 pb-1 shrink-0">
-                        <div className="w-10 h-1 rounded-full bg-zinc-700" />
+                        <div className="w-10 h-1 rounded-full bg-[#DCD9D2]" />
                       </div>
                     )}
                     <div className="px-3 pt-3 pb-2">
-                      <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-700">
-                        <Search className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                      <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[#F1EFEA] border border-[#DCD9D2]">
+                        <Search className="w-3.5 h-3.5 text-[#4B5059] shrink-0" />
                         <input
                           autoFocus={!isMobile}
                           type="search"
@@ -2529,22 +3305,22 @@ export default function App() {
                           value={datasetSearch}
                           onChange={e => setDatasetSearch(e.target.value)}
                           placeholder="Search categories..."
-                          className="w-full bg-transparent text-sm text-zinc-200 placeholder-zinc-500 outline-none"
+                          className="w-full bg-transparent text-sm text-[#16181D] placeholder-[#4B5059] outline-none"
                         />
                         {datasetSearch && (
                           <button type="button" onClick={() => setDatasetSearch('')}>
-                            <X className="w-3 h-3 text-zinc-500 hover:text-zinc-300" />
+                            <X className="w-3 h-3 text-[#4B5059] hover:text-[#33363C]" />
                           </button>
                         )}
                       </div>
                     </div>
 
                     <div className="px-3 pt-1 pb-1">
-                      <p className="text-[11px] text-zinc-500 leading-snug">Choose what appears on the map. A simple neighbourhood set is on by default.</p>
+                      <p className="text-[11px] text-[#4B5059] leading-snug">Choose what appears on the map. A simple neighbourhood set is on by default.</p>
                     </div>
                     <div className="px-3 py-1.5 flex items-center justify-between">
-                      <span className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">What to show</span>
-                      <span className="text-[9px] font-bold text-zinc-600 uppercase tracking-widest">{hasViewportCounts ? 'In view' : 'Points'}</span>
+                      <span className="text-[9px] font-black text-[#4B5059] uppercase tracking-widest">What to show</span>
+                      <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest">{hasViewportCounts ? 'In view' : 'Points'}</span>
                     </div>
 
                     <div className="flex-1 min-h-0 overflow-y-auto pb-1 overscroll-contain [&::-webkit-scrollbar]:hidden">
@@ -2567,26 +3343,26 @@ export default function App() {
                           const subs = cat.subcategories.filter(s => !q || cat.name.toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || labelForName(s.name).toLowerCase().includes(q));
                           return (
                             <div key={cat.name}>
-                              <div className={`flex items-center gap-2 px-3 py-2 transition-colors ${selection !== 'none' ? 'bg-zinc-800/70' : 'hover:bg-zinc-800/50'}`}>
+                              <div className={`flex items-center gap-2 px-3 py-2 transition-colors ${selection !== 'none' ? 'bg-[#F1EFEA]' : 'hover:bg-[#F6F5F2]'}`}>
                                 <button
                                   onClick={() => toggleDatasetCategory(cat)}
                                   title={selection === 'none' ? `Show all of ${catLabel}` : `Remove ${catLabel}`}
-                                  className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${selection === 'none' ? 'border-zinc-600' : 'bg-emerald-500 border-emerald-500'
+                                  className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${selection === 'none' ? 'border-[#9C978D]' : 'bg-emerald-500 border-emerald-500'
                                     }`}
                                 >
-                                  {selection === 'all' && <Check className="w-3 h-3 text-zinc-900" />}
-                                  {selection === 'some' && <Minus className="w-3 h-3 text-zinc-900" />}
+                                  {selection === 'all' && <Check className="w-3 h-3 text-white" />}
+                                  {selection === 'some' && <Minus className="w-3 h-3 text-white" />}
                                 </button>
                                 <button
                                   onClick={() => toggleCategoryExpanded(cat.name)}
                                   className="flex-1 flex items-center gap-2 min-w-0 text-left"
                                 >
                                   <span style={{ color }}><CatIcon className="w-3.5 h-3.5 shrink-0" /></span>
-                                  <span className={`truncate text-xs font-semibold ${catCount === 0 ? 'text-zinc-500' : 'text-zinc-200'}`}>{catLabel}</span>
-                                  <span className="ml-auto text-[10px] font-mono text-zinc-500" title={`${catInView} in view · ${cat.count} total`}>
+                                  <span className={`truncate text-xs font-semibold ${catCount === 0 ? 'text-[#4B5059]' : 'text-[#16181D]'}`}>{catLabel}</span>
+                                  <span className="ml-auto text-[10px] font-mono text-[#4B5059]" title={`${catInView} in view · ${cat.count} total`}>
                                     {catCount.toLocaleString()}
                                   </span>
-                                  <ChevronRight className={`w-3.5 h-3.5 text-zinc-500 shrink-0 transition-transform ${isExpanded ? 'rotate-90' : ''}`} />
+                                  <ChevronRight className={`w-3.5 h-3.5 text-[#4B5059] shrink-0 transition-transform ${isExpanded ? 'rotate-90' : ''}`} />
                                 </button>
                               </div>
                               {isExpanded && subs.map(sub => {
@@ -2600,14 +3376,14 @@ export default function App() {
                                   <button
                                     key={sub.name}
                                     onClick={() => toggleDatasetSubcategory(cat, sub.name)}
-                                    className={`w-full flex items-center gap-2 pl-9 pr-3 py-1.5 text-left transition-colors ${isSelected ? 'bg-zinc-800/40' : 'hover:bg-zinc-800/40'}`}
+                                    className={`w-full flex items-center gap-2 pl-9 pr-3 py-1.5 text-left transition-colors ${isSelected ? 'bg-[#F1EFEA]' : 'hover:bg-[#F6F5F2]'}`}
                                   >
-                                    <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${isSelected ? 'bg-emerald-500 border-emerald-500' : 'border-zinc-600'}`}>
-                                      {isSelected && <Check className="w-2.5 h-2.5 text-zinc-900" />}
+                                    <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${isSelected ? 'bg-emerald-500 border-emerald-500' : 'border-[#9C978D]'}`}>
+                                      {isSelected && <Check className="w-2.5 h-2.5 text-white" />}
                                     </span>
                                     {SubIcon && <span style={{ color: subColor }}><SubIcon className="w-3.5 h-3.5 shrink-0" /></span>}
-                                    <span className={`truncate text-xs ${subCount === 0 ? 'text-zinc-500' : 'text-zinc-300'}`}>{subLabel}</span>
-                                    <span className="ml-auto text-[10px] font-mono text-zinc-500" title={`${subInView} in view · ${sub.count} total`}>
+                                    <span className={`truncate text-xs ${subCount === 0 ? 'text-[#4B5059]' : 'text-[#33363C]'}`}>{subLabel}</span>
+                                    <span className="ml-auto text-[10px] font-mono text-[#4B5059]" title={`${subInView} in view · ${sub.count} total`}>
                                       {subCount.toLocaleString()}
                                     </span>
                                   </button>
@@ -2617,19 +3393,29 @@ export default function App() {
                           );
                         })}
                       {filterTree.categories.length === 0 && (
-                        <p className="px-4 py-3 text-xs text-zinc-600 italic">No datasets on the map yet</p>
+                        <p className="px-4 py-3 text-xs text-[#4B5059] italic">No datasets on the map yet</p>
                       )}
                     </div>
 
+                    <div className="border-t border-[#DCD9D2] px-3 py-3">
+                      <span className="text-[9px] font-black text-[#4B5059] uppercase tracking-widest">Geography</span>
+                      <p className="text-[11px] text-[#4B5059] mt-1.5 leading-snug">
+                        Boundaries: Off, Wards (in a city), or Assembly. City outlines stay for orientation.
+                      </p>
+                      <p className="text-[11px] text-[#9C978D] mt-2 leading-snug">
+                        Corporation zones — Coming soon
+                      </p>
+                    </div>
+
                     {verificationOptions.length > 0 && (
-                      <div className="border-t border-zinc-800 px-3 py-3">
+                      <div className="border-t border-[#DCD9D2] px-3 py-3">
                         <div className="flex items-center justify-between mb-2">
-                          <span className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">{VERIFICATION_FILTER.title}</span>
+                          <span className="text-[9px] font-black text-[#4B5059] uppercase tracking-widest">{VERIFICATION_FILTER.title}</span>
                           {verificationFilters.length > 0 && (
                             <button
                               type="button"
                               onClick={() => setVerificationFilters([])}
-                              className="text-[10px] text-zinc-500 hover:text-white"
+                              className="text-[10px] text-[#4B5059] hover:text-[#16181D]"
                             >
                               Clear
                             </button>
@@ -2646,14 +3432,14 @@ export default function App() {
                                 onClick={() => setVerificationFilters(prev =>
                                   checked ? prev.filter(n => n !== opt.name) : [...prev, opt.name]
                                 )}
-                                className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left ${checked ? 'bg-zinc-800/70' : 'hover:bg-zinc-800/40'}`}
+                                className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left ${checked ? 'bg-[#F1EFEA]' : 'hover:bg-[#F6F5F2]'}`}
                               >
-                                <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${checked ? 'bg-emerald-500 border-emerald-500' : 'border-zinc-600'}`}>
-                                  {checked && <Check className="w-2.5 h-2.5 text-zinc-900" />}
+                                <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${checked ? 'bg-emerald-500 border-emerald-500' : 'border-[#9C978D]'}`}>
+                                  {checked && <Check className="w-2.5 h-2.5 text-white" />}
                                 </span>
                                 <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: meta.color }} />
-                                <span className="text-xs text-zinc-300 flex-1 truncate">{meta.label}</span>
-                                <span className="text-[10px] font-mono text-zinc-500">{opt.count.toLocaleString()}</span>
+                                <span className="text-xs text-[#33363C] flex-1 truncate">{meta.label}</span>
+                                <span className="text-[10px] font-mono text-[#4B5059]">{opt.count.toLocaleString()}</span>
                               </button>
                             );
                           })}
@@ -2661,7 +3447,7 @@ export default function App() {
                       </div>
                     )}
 
-                    <div className="px-4 py-2.5 border-t border-zinc-800 flex items-center justify-between gap-2">
+                    <div className="px-4 py-2.5 border-t border-[#DCD9D2] flex items-center justify-between gap-2">
                       <div className="flex items-center gap-3 min-w-0">
                         <button
                           type="button"
@@ -2677,7 +3463,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => { setDatasetFilters([]); setVerificationFilters([]); }}
-                          className="text-xs text-zinc-400 hover:text-white transition-colors font-medium"
+                          className="text-xs text-[#4B5059] hover:text-[#16181D] transition-colors font-medium"
                         >
                           Show all
                         </button>
@@ -2685,7 +3471,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setDatasetDropdownOpen(false)}
-                        className="shrink-0 min-h-[36px] px-3 rounded-lg bg-white text-zinc-900 text-xs font-bold hover:bg-zinc-200 transition-colors"
+                        className="shrink-0 min-h-[36px] px-3 rounded-lg bg-[#16181D] text-white text-xs font-bold hover:bg-[#2a2d33] transition-colors"
                       >
                         Done
                       </button>
@@ -2697,25 +3483,12 @@ export default function App() {
           </div>
 
 
-          <AnimatePresence>
-            {/* OmniSearch: desktop only — mobile uses bottom-nav AI tab */}
-            {!isMobile && activeTab !== 'assistant' && !isComparing && !dropdownOpen && !datasetDropdownOpen && !verificationDropdownOpen && (
-              <OmniSearch
-                onExpand={() => {
-                  setActiveTab('assistant');
-                }}
-                onSend={() => {
-                  setActiveTab('assistant');
-                }}
-              />
-            )}
-          </AnimatePresence>
         </div>
       </main>
 
       {/* --- MOBILE BOTTOM NAV --- */}
       {isMobile && (
-        <nav className="fixed bottom-0 inset-x-0 z-[2100] h-[calc(4rem+env(safe-area-inset-bottom,0px))] bg-[#0A0A0A]/95 backdrop-blur-md border-t border-zinc-800 flex items-stretch justify-around px-1 pb-[env(safe-area-inset-bottom,0px)]">
+        <nav className="fixed bottom-0 inset-x-0 z-[2100] h-[calc(4rem+env(safe-area-inset-bottom,0px))] bg-[#F6F5F2]/95 backdrop-blur-md border-t border-[#DCD9D2] flex items-stretch justify-around px-1 pb-[env(safe-area-inset-bottom,0px)]">
           {[
             { id: 'area', label: 'Explore', Icon: MapIcon },
             { id: 'assistant', label: 'Ask', Icon: Sparkles },
@@ -2732,7 +3505,6 @@ export default function App() {
                 onClick={() => {
                   if (id === 'compare') {
                     if (isComparing) {
-                      // Toggle scorecard sheet only — leave compare via Done comparing
                       if (mobilePanelOpen && activeTab === 'area') {
                         setMobilePanelOpen(false);
                       } else {
@@ -2740,9 +3512,7 @@ export default function App() {
                         setMobilePanelOpen(true);
                       }
                     } else {
-                      setIsComparing(true);
-                      setActiveTab('area');
-                      setMobilePanelOpen(false); // map-first + half-sheet
+                      startCompare('wards');
                     }
                     return;
                   }
@@ -2750,8 +3520,8 @@ export default function App() {
                   else openMobileTab(id);
                 }}
                 className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold tracking-wide ${active
-                    ? 'text-white'
-                    : 'text-zinc-500'
+                    ? 'text-[#16181D]'
+                    : 'text-[#4B5059]'
                   }`}
               >
                 <Icon className="w-5 h-5" />
@@ -2769,12 +3539,12 @@ export default function App() {
             initial={{ opacity: 0, y: 50, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, scale: 0.9, y: 20 }}
-            className={`fixed left-1/2 -translate-x-1/2 bg-zinc-900 border border-zinc-700 text-white px-6 py-3 rounded-full shadow-2xl z-[4000] flex items-center gap-3 ${isMobile ? 'bottom-[calc(5rem+env(safe-area-inset-bottom,0px))]' : 'bottom-10'}`}
+            className={`fixed left-1/2 -translate-x-1/2 bg-[#F1EFEA] border border-[#DCD9D2] text-[#16181D] px-6 py-3 rounded-full shadow-2xl z-[4000] flex items-center gap-3 ${isMobile ? 'bottom-[calc(5rem+env(safe-area-inset-bottom,0px))]' : 'bottom-10'}`}
           >
             <span className="text-sm font-medium">{toastMessage}</span>
             <button
               onClick={() => setToastMessage(null)}
-              className="ml-2 text-zinc-400 font-bold text-sm hover:text-white uppercase tracking-widest"
+              className="ml-2 text-[#4B5059] font-bold text-sm hover:text-[#16181D] uppercase tracking-widest"
             >
               OK
             </button>
@@ -2788,9 +3558,7 @@ export default function App() {
             key="first-visit-intro"
             onDismiss={() => setShowFirstVisitIntro(false)}
             onSearchArea={() => {
-              setIsComparing(true);
-              setActiveTab('area');
-              setMobilePanelOpen(false);
+              startCompare('wards');
             }}
             onBrowseMap={() => {
               openMobileTab('area');
@@ -2806,6 +3574,7 @@ export default function App() {
             lat={nukkadOverlay.lat}
             lng={nukkadOverlay.lng}
             mode={nukkadOverlay.mode}
+            url={nukkadOverlay.url}
             isMobile={isMobile}
             onClose={() => setNukkadOverlay(null)}
           />
@@ -2829,28 +3598,28 @@ export default function App() {
       {/* --- ENTERPRISE LOGIN MODAL --- */}
       <AnimatePresence>
         {showLogin && (
-          <div className="fixed inset-0 z-[3000] flex items-center justify-center bg-black/80 backdrop-blur-md p-6">
+          <div className="fixed inset-0 z-[3000] flex items-center justify-center bg-white/95 backdrop-blur-md p-6">
             <motion.div
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
-              className="w-full max-w-[420px] bg-[#0c0c0c] border border-zinc-800 rounded-[32px] p-10 shadow-2xl relative"
+              className="w-full max-w-[420px] bg-white border border-[#DCD9D2] rounded-[32px] p-10 shadow-2xl relative"
             >
               <button
                 onClick={() => setShowLogin(false)}
-                className="absolute top-8 right-8 text-zinc-500 hover:text-white"
+                className="absolute top-8 right-8 text-[#4B5059] hover:text-[#16181D]"
               >
                 <X className="w-5 h-5" />
               </button>
 
               <div className="flex flex-col items-center mb-8 text-center">
-                <div className="w-12 h-12 bg-zinc-900 border border-zinc-800 rounded-xl flex items-center justify-center mb-5">
-                  <div className="w-5 h-5 bg-zinc-100 rounded-sm" />
+                <div className="w-12 h-12 bg-[#F1EFEA] border border-[#DCD9D2] rounded-xl flex items-center justify-center mb-5">
+                  <div className="w-5 h-5 bg-[#16181D] rounded-sm" />
                 </div>
                 <h2 className="text-2xl font-medium mb-1">
                   Welcome Back
                 </h2>
-                <p className="text-zinc-400 text-sm">
+                <p className="text-[#4B5059] text-sm">
                   Login to SamaajData
                 </p>
               </div>
@@ -2864,20 +3633,20 @@ export default function App() {
                 className="space-y-4"
               >
                 <div className="relative">
-                  <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-600" />
+                  <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#4B5059]" />
                   <input
                     type="text"
                     placeholder="Email address"
-                    className="w-full h-14 bg-black border border-zinc-800 rounded-2xl pl-12 text-sm focus:border-zinc-500 outline-none"
+                    className="w-full h-14 bg-[#F6F5F2] border border-[#DCD9D2] rounded-2xl pl-12 text-sm focus:border-[#9C978D] outline-none"
                     required
                   />
                 </div>
                 <div className="relative">
-                  <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-600" />
+                  <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#4B5059]" />
                   <input
                     type="password"
                     placeholder="Password"
-                    className="w-full h-14 bg-black border border-zinc-800 rounded-2xl pl-12 text-sm focus:border-zinc-500 outline-none"
+                    className="w-full h-14 bg-[#F6F5F2] border border-[#DCD9D2] rounded-2xl pl-12 text-sm focus:border-[#9C978D] outline-none"
                     required
                   />
                 </div>
@@ -2889,8 +3658,8 @@ export default function App() {
                 </button>
               </form>
 
-              <div className="relative h-px bg-zinc-800 my-10 flex items-center justify-center">
-                <span className="bg-[#0c0c0c] px-4 text-[10px] font-bold text-zinc-600 uppercase tracking-widest">
+              <div className="relative h-px bg-[#DCD9D2] my-10 flex items-center justify-center">
+                <span className="bg-white px-4 text-[10px] font-bold text-[#4B5059] uppercase tracking-widest">
                   or continue with
                 </span>
               </div>
@@ -2903,9 +3672,9 @@ export default function App() {
                 ].map((path, i) => (
                   <button
                     key={i}
-                    className="h-14 bg-zinc-900 border border-zinc-800 rounded-2xl flex items-center justify-center hover:bg-zinc-800 transition-all"
+                    className="h-14 bg-[#F1EFEA] border border-[#DCD9D2] rounded-2xl flex items-center justify-center hover:bg-[#F1EFEA] transition-all"
                   >
-                    <svg viewBox="0 0 24 24" className="w-5 h-5 fill-zinc-400">
+                    <svg viewBox="0 0 24 24" className="w-5 h-5 fill-[#4B5059]">
                       <path d={path} />
                     </svg>
                   </button>
@@ -2932,11 +3701,11 @@ export default function App() {
           background: transparent;
         }
         ::-webkit-scrollbar-thumb {
-          background: #27272a; /* zinc-800 */
+          background: #DCD9D2;
           border-radius: 10px;
         }
         ::-webkit-scrollbar-thumb:hover {
-          background: #3f3f46; /* zinc-700 */
+          background: #9C978D;
         }
       `}</style>
     </div>

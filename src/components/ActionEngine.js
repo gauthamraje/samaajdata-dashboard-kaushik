@@ -27,10 +27,13 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
   const [actionLevel, setActionLevel] = useState(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [showAllFields, setShowAllFields] = useState(false);
+  // Citizen-first: short summary before the full field wall
+  const [showFullDetails, setShowFullDetails] = useState(false);
 
   useEffect(() => {
     setAboutOpen(false);
     setShowAllFields(false);
+    setShowFullDetails(false);
   }, [selectedIssue.id]);
   const [civicPoints, setCivicPoints] = useState(0);
   const [actionCompleted, setActionCompleted] = useState(false);
@@ -295,13 +298,13 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
               exit={{ opacity: 0, height: 0, overflow: 'hidden', marginTop: -24 }}
               transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
             >
-              {/* Metadata Grid — Date + Status + Live Attributes */}
+              {/* Metadata Grid — citizen summary first, full details on demand */}
               <div className="flex flex-col gap-4 mb-8">
                 {isFacilityPanel ? (
                   <>
                     {statFields.length > 0 && (
                       <div className={`grid gap-3 ${statFields.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
-                        {statFields.map(f => (
+                        {statFields.slice(0, showFullDetails ? statFields.length : 2).map(f => (
                           <div
                             key={f.key}
                             title={f.description || f.label}
@@ -319,11 +322,13 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
 
                     {detailFields.length > 0 && (
                       <div className="flex flex-col p-4 rounded-2xl bg-zinc-900/40 border border-zinc-800">
-                        <span className="text-[10px] font-bold tracking-widest text-zinc-500 uppercase mb-1">Details</span>
-                        {visibleDetails.map((f, i) => (
+                        <span className="text-[10px] font-bold tracking-widest text-zinc-500 uppercase mb-1">
+                          {showFullDetails ? 'Details' : 'At a glance'}
+                        </span>
+                        {(showFullDetails ? visibleDetails : detailFields.slice(0, 3)).map((f, i, arr) => (
                           <div
                             key={f.key}
-                            className={`flex flex-col gap-0.5 py-2.5 ${i < visibleDetails.length - 1 ? 'border-b border-zinc-800/60' : ''}`}
+                            className={`flex flex-col gap-0.5 py-2.5 ${i < arr.length - 1 ? 'border-b border-zinc-800/60' : ''}`}
                           >
                             <span className="flex items-center gap-1 text-[11px] text-zinc-500 leading-snug">
                               {f.label}
@@ -339,12 +344,30 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
                             </span>
                           </div>
                         ))}
-                        {detailFields.length > MAX_DETAILS_COLLAPSED && (
+                        {!showFullDetails && (detailFields.length > 3 || statFields.length > 2) && (
+                          <button
+                            type="button"
+                            onClick={() => setShowFullDetails(true)}
+                            className="mt-2 min-h-[40px] text-xs font-semibold text-white bg-zinc-800 hover:bg-zinc-700 rounded-lg px-3 text-left"
+                          >
+                            See all details
+                          </button>
+                        )}
+                        {showFullDetails && detailFields.length > MAX_DETAILS_COLLAPSED && (
                           <button
                             onClick={() => setShowAllFields(!showAllFields)}
                             className="mt-2 text-xs font-medium text-zinc-400 hover:text-white text-left"
                           >
                             {showAllFields ? 'Show less' : `Show all ${detailFields.length} details`}
+                          </button>
+                        )}
+                        {showFullDetails && (
+                          <button
+                            type="button"
+                            onClick={() => { setShowFullDetails(false); setShowAllFields(false); }}
+                            className="mt-1 text-xs font-medium text-zinc-500 hover:text-zinc-300 text-left"
+                          >
+                            Back to summary
                           </button>
                         )}
                       </div>

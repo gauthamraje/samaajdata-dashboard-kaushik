@@ -82,11 +82,15 @@ export default function ClaudeConnectPanel() {
       className="p-5 sm:p-8 flex flex-col gap-5 h-full overflow-y-auto absolute inset-0"
     >
       <div className="flex flex-col gap-3 max-w-xl">
+        <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-500/90">Optional · ask with AI</p>
         <h2 className="text-xl sm:text-2xl font-medium text-zinc-100 leading-snug">
-          Ask questions about SamaajData inside Claude
+          Ask about your neighbourhood’s data
         </h2>
         <p className="text-base text-zinc-400 leading-relaxed">
-          Claude is a free AI chat app. Add SamaajData once, and Claude can answer your questions using our data.
+          Prefer browsing the map first. When you want questions answered in plain language, connect Claude once — it can use SamaajData (schools, health, street issues, and more).
+        </p>
+        <p className="text-base text-zinc-400 leading-relaxed">
+          Claude is a free AI chat app. Add SamaajData once, and Claude can answer using our data.
         </p>
         <p className="text-base text-zinc-400 leading-relaxed">
           You'll need a free Claude account. Sign up at{' '}

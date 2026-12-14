@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import API_BASE from './config';
-import { isPlaceBucket, categoryFromFacets } from './utils/placeIssueBuckets';
+import { isPlaceBucket, categoryFromFacets, matchesDatasetFilters } from './utils/placeIssueBuckets';
+import CompareMobileSheet from './components/CompareMobileSheet';
+import NeighbourhoodChip from './components/NeighbourhoodChip';
+import ViewportPlacesStrip from './components/ViewportPlacesStrip';
 import {
   Search,
   ChevronRight,
@@ -350,15 +353,8 @@ function useIsMobile() {
   return isMobile;
 }
 
-const formatChipMetric = (n) => {
-  if (!n || n === 0) return '0';
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
-  if (n >= 10_000) return `${Math.round(n / 1_000)}K`;
-  return n.toLocaleString();
-};
-
 // Same place/issue split as Area Intelligence — for the mobile map status chip.
-const summarizeViewportMetrics = (issues = [], resolvedIssueIds = []) => {
+const summarizeViewportMetrics = (issues = [], resolvedIssueIds = [], datasetFilters = []) => {
   let totalAssets = 0;
   let totalChallenges = 0;
   issues.forEach((issue) => {
@@ -368,6 +364,7 @@ const summarizeViewportMetrics = (issues = [], resolvedIssueIds = []) => {
     if (String(issue.subcategory || '').toLowerCase().includes('ninja')) return;
     const type = issue.subcategory || issue.type || issue.category || 'Unknown';
     const category = issue.category || 'Other';
+    if (!matchesDatasetFilters(category, type, datasetFilters)) return;
     const count = issue.count || 1;
     if (isPlaceBucket(category, type)) totalAssets += count;
     else totalChallenges += count;
@@ -433,6 +430,10 @@ export default function App() {
   const [pickedPoint, setPickedPoint] = useState(null); // { lat, lng, map: 'A'|'B' }
   const [nukkadOverlay, setNukkadOverlay] = useState(null); // { lat, lng, mode: 'centre'|'pin' }
   const mapPointerDownRef = useRef({ A: null, B: null });
+  const [neighbourhoodLabel, setNeighbourhoodLabel] = useState('');
+  const [neighbourhoodLoading, setNeighbourhoodLoading] = useState(false);
+  const neighbourhoodGeoRef = useRef(null);
+  const [viewportStripHidden, setViewportStripHidden] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
@@ -457,9 +458,41 @@ export default function App() {
     return () => clearTimeout(t);
   }, [isMobile, isComparing, mobilePanelOpen, activeViewport]);
 
+  // Mobile compare: map + half-sheet first. Full scorecard opens on demand.
   useEffect(() => {
-    if (isMobile && isComparing) setMobilePanelOpen(true);
+    if (isMobile && isComparing) {
+      setActiveTab('area');
+      setMobilePanelOpen(false);
+      setViewportStripHidden(false);
+    }
   }, [isComparing, isMobile]);
+
+  // Live “where am I?” label from map centre (Nominatim), debounced.
+  useEffect(() => {
+    const center = isComparing && activeViewport === 'B' ? mapCenters.B : mapCenters.A;
+    if (!center || center.lat == null || center.lng == null) return undefined;
+    if (neighbourhoodGeoRef.current) clearTimeout(neighbourhoodGeoRef.current);
+    neighbourhoodGeoRef.current = setTimeout(async () => {
+      setNeighbourhoodLoading(true);
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=json&lat=${center.lat}&lon=${center.lng}`
+        );
+        const data = await res.json();
+        if (data?.display_name) {
+          const parts = data.display_name.split(',').map((p) => p.trim()).filter(Boolean);
+          setNeighbourhoodLabel(parts.slice(0, 2).join(', '));
+        }
+      } catch (_) {
+        /* keep previous label */
+      } finally {
+        setNeighbourhoodLoading(false);
+      }
+    }, 700);
+    return () => {
+      if (neighbourhoodGeoRef.current) clearTimeout(neighbourhoodGeoRef.current);
+    };
+  }, [mapCenters.A, mapCenters.B, activeViewport, isComparing]);
 
   useEffect(() => {
     if (isMobile && selectedIssue) {
@@ -1813,7 +1846,7 @@ export default function App() {
     if (selectedIssue) setPickedPoint(null);
   }, [selectedIssue]);
 
-  const mobileViewportMetrics = summarizeViewportMetrics(activeAreaIssues, resolvedIssueIds);
+  const mobileViewportMetrics = summarizeViewportMetrics(activeAreaIssues, resolvedIssueIds, datasetFilters);
 
   return (
     <div className={`flex flex-col h-screen w-screen bg-[#0A0A0A] overflow-hidden font-sans antialiased select-none text-white ${isMobile ? 'pb-16' : ''}`}>
@@ -1969,7 +2002,7 @@ export default function App() {
             >
               <AlertCircle className="w-5 h-5" />
               <span className="absolute left-full ml-4 px-2 py-1 bg-zinc-800 text-white text-xs font-bold rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-[3000]">
-                Reported Issues
+                Pin details
               </span>
             </button>
 
@@ -1979,7 +2012,7 @@ export default function App() {
             >
               <Sparkles className="w-5 h-5" />
               <span className="absolute left-full ml-4 px-2 py-1 bg-zinc-800 text-white text-xs font-bold rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-[3000]">
-                AI Assistant
+                Ask about data
               </span>
             </button>
             <div className="w-8 h-px bg-zinc-800 my-2" />
@@ -2097,6 +2130,9 @@ export default function App() {
                   resolvedIssueIds={resolvedIssueIds}
                   isComparing={isComparing}
                   setIsComparing={setIsComparing}
+                  datasetFilters={datasetFilters}
+                  onBackToMaps={() => setMobilePanelOpen(false)}
+                  neighbourhoodLabel={neighbourhoodLabel}
                   onIssueSelect={async (id) => {
                     setActiveTab('problem');
                     try {
@@ -2127,7 +2163,7 @@ export default function App() {
                   </div>
                   <h2 className="text-lg font-medium text-zinc-300 mb-2">Tap a pin on the map</h2>
                   <p className="text-sm text-zinc-500 leading-relaxed max-w-[260px]">
-                    Choose any point to see what’s there — schools, health centres, street issues, and more.
+                    Pin details open here — a short summary first, then full data if you need it.
                   </p>
                   {isMobile && (
                     <button
@@ -2235,7 +2271,7 @@ export default function App() {
                   initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }}
                   className="absolute bottom-6 left-1/2 -translate-x-1/2 px-5 py-2 rounded-full bg-white shadow-2xl z-[400] pointer-events-none"
                 >
-                  <span className="text-xs font-black tracking-widest uppercase text-black">This area</span>
+                  <span className="text-xs font-black tracking-widest uppercase text-black">Area A</span>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -2279,47 +2315,38 @@ export default function App() {
                 {/* Secondary Viewport Badge — desktop only */}
                 {!isMobile && (
                   <div className="absolute bottom-6 left-1/2 -translate-x-1/2 px-5 py-2 rounded-full bg-white shadow-2xl z-[400] pointer-events-none">
-                    <span className="text-xs font-black tracking-widest uppercase text-black">Other area</span>
+                    <span className="text-xs font-black tracking-widest uppercase text-black">Area B</span>
                   </div>
                 )}
               </motion.div>
             )}
           </AnimatePresence>
 
-          {/* Mobile compare: which map you’re editing + exit */}
-          {isMobile && isComparing && (
-            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[650] flex flex-col items-center gap-2 max-w-[calc(100%-1.5rem)]">
-              <div className="flex items-center rounded-full border border-zinc-700 bg-black/85 backdrop-blur-md p-1 shadow-2xl">
-                <button
-                  type="button"
-                  onClick={() => setActiveViewport('A')}
-                  className={`px-3 py-1.5 rounded-full text-[11px] font-bold tracking-wide transition-colors ${activeViewport === 'A' ? 'bg-blue-500 text-white' : 'text-zinc-400'
-                    }`}
-                >
-                  This area
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveViewport('B')}
-                  className={`px-3 py-1.5 rounded-full text-[11px] font-bold tracking-wide transition-colors ${activeViewport === 'B' ? 'bg-purple-500 text-white' : 'text-zinc-400'
-                    }`}
-                >
-                  Other area
-                </button>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-medium text-zinc-400 bg-black/70 px-2.5 py-1 rounded-full border border-zinc-800">
-                  Editing: {activeViewport === 'A' ? 'This area' : 'Other area'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setIsComparing(false)}
-                  className="text-[10px] font-bold text-white bg-zinc-800 hover:bg-zinc-700 px-2.5 py-1 rounded-full border border-zinc-600 transition-colors"
-                >
-                  Exit compare
-                </button>
-              </div>
+          {/* Where am I? — live neighbourhood cue (under Map layers on mobile) */}
+          {isMobile && !mobilePanelOpen && !datasetDropdownOpen && (
+            <div className="absolute top-14 left-3 z-[610] max-w-[calc(100%-5.5rem)]">
+              <NeighbourhoodChip label={neighbourhoodLabel} loading={neighbourhoodLoading} />
             </div>
+          )}
+          {!isMobile && (
+            <div className="absolute top-6 right-6 z-[610]">
+              <NeighbourhoodChip label={neighbourhoodLabel} loading={neighbourhoodLoading} />
+            </div>
+          )}
+
+          {/* Mobile compare half-sheet */}
+          {isMobile && isComparing && !mobilePanelOpen && (
+            <CompareMobileSheet
+              activeViewport={activeViewport}
+              onSelectViewport={setActiveViewport}
+              onOpenFullScorecard={() => {
+                setActiveTab('area');
+                setMobilePanelOpen(true);
+              }}
+              onExit={() => setIsComparing(false)}
+              regionAData={regionAData}
+              regionBData={regionBData}
+            />
           )}
 
           <AnimatePresence>
@@ -2332,32 +2359,40 @@ export default function App() {
             )}
           </AnimatePresence>
 
-          {/* Mobile viewport status chip — neighbourhood summary for this map view */}
-          {isMobile && !mobilePanelOpen && !pickedPoint && !isComparing && (
+          {/* Places / Issues strip while panning — dismissible */}
+          {isMobile && !mobilePanelOpen && !pickedPoint && !viewportStripHidden && !isComparing && (
+            <div className="absolute left-3 bottom-4 z-[600]">
+              <ViewportPlacesStrip
+                totalAssets={mobileViewportMetrics.totalAssets}
+                totalChallenges={mobileViewportMetrics.totalChallenges}
+                neighbourhoodLabel={neighbourhoodLabel}
+                onOpen={() => openMobileTab('area')}
+                onDismiss={() => setViewportStripHidden(true)}
+              />
+            </div>
+          )}
+          {isMobile && isComparing && !mobilePanelOpen && !pickedPoint && !viewportStripHidden && (
+            <div className="absolute left-3 top-[5.75rem] z-[605] max-w-[calc(100%-5rem)]">
+              <ViewportPlacesStrip
+                totalAssets={mobileViewportMetrics.totalAssets}
+                totalChallenges={mobileViewportMetrics.totalChallenges}
+                neighbourhoodLabel={neighbourhoodLabel}
+                areaTag={`Area ${activeViewport}`}
+                onOpen={() => {
+                  setActiveTab('area');
+                  setMobilePanelOpen(true);
+                }}
+                onDismiss={() => setViewportStripHidden(true)}
+              />
+            </div>
+          )}
+          {isMobile && !mobilePanelOpen && viewportStripHidden && !pickedPoint && (
             <button
               type="button"
-              onClick={() => openMobileTab('area')}
-              aria-label={`Neighbourhood summary: ${mobileViewportMetrics.totalAssets} places, ${mobileViewportMetrics.totalChallenges} issues. Open area summary.`}
-              className="absolute left-3 bottom-4 z-[600] flex flex-col items-stretch gap-1.5 pl-3.5 pr-3 py-2.5 rounded-2xl bg-black/85 backdrop-blur-md border border-zinc-700 shadow-2xl active:scale-[0.98] transition-transform max-w-[min(100%,16rem)]"
+              onClick={() => setViewportStripHidden(false)}
+              className={`absolute left-3 z-[600] text-[10px] font-bold uppercase tracking-widest text-zinc-400 bg-black/80 border border-zinc-700 rounded-full px-3 py-1.5 ${isComparing ? 'top-[5.75rem]' : 'bottom-4'}`}
             >
-              <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-500 leading-none">This view</span>
-              <div className="flex items-center gap-3">
-                <div className="flex flex-col items-start">
-                  <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-500 leading-none mb-1">Places</span>
-                  <span className="text-sm font-bold text-emerald-400 leading-none tabular-nums">{formatChipMetric(mobileViewportMetrics.totalAssets)}</span>
-                </div>
-                <div className="w-px h-7 bg-zinc-700" />
-                <div className="flex flex-col items-start">
-                  <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-500 leading-none mb-1">Issues</span>
-                  <span className={`text-sm font-bold leading-none tabular-nums ${mobileViewportMetrics.totalChallenges > 0 ? 'text-amber-400' : 'text-zinc-300'}`}>
-                    {formatChipMetric(mobileViewportMetrics.totalChallenges)}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 pl-1">
-                  <span className={`w-1.5 h-1.5 rounded-full ${mobileViewportMetrics.totalChallenges > 0 ? 'bg-amber-500' : 'bg-emerald-500'}`} />
-                  <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
-                </div>
-              </div>
+              Show places
             </button>
           )}
 
@@ -2375,7 +2410,7 @@ export default function App() {
 
           {/* Zoom controls — hide on mobile while Map layers is open (keyboard/sheet conflict) */}
           {!(isMobile && datasetDropdownOpen) && (
-            <div className={`absolute right-3 md:right-6 z-[600] flex flex-col rounded-2xl overflow-hidden border border-zinc-700 bg-black/80 backdrop-blur-md shadow-2xl ${isMobile ? 'bottom-4' : 'bottom-28'}`}>
+            <div className={`absolute right-3 md:right-6 z-[600] flex flex-col rounded-2xl overflow-hidden border border-zinc-700 bg-black/80 backdrop-blur-md shadow-2xl ${isMobile ? (isComparing && !mobilePanelOpen ? 'bottom-[min(54vh,440px)]' : 'bottom-4') : 'bottom-28'}`}>
               <button
                 onClick={() => (isComparing && activeViewport === 'B' ? mapInstance2.current : mapInstance.current)?.zoomIn()}
                 title="Zoom in"
@@ -2397,7 +2432,7 @@ export default function App() {
           )}
 
           {/* Map Filters Overlay — z-[600] ensures dropdown outranks OmniSearch */}
-          <div className={`absolute z-[600] flex flex-wrap items-center gap-2 ${isMobile ? 'top-3 left-3 right-3 max-w-none' : 'top-6 left-6 max-w-[calc(100%-3rem)]'} ${isMobile && isComparing ? 'mt-10' : ''}`}>
+          <div className={`absolute z-[600] flex flex-wrap items-center gap-2 ${isMobile ? 'top-3 left-3 right-3 max-w-none' : 'top-6 left-6 max-w-[calc(100%-3rem)]'}`}>
             {/* Dataset filter: categories → subcategories, built from the data */}
             <div className="relative" ref={datasetDropdownRef}>
               <button
@@ -2654,13 +2689,13 @@ export default function App() {
         <nav className="fixed bottom-0 inset-x-0 z-[2100] h-16 bg-[#0A0A0A]/95 backdrop-blur-md border-t border-zinc-800 flex items-stretch justify-around px-1 pb-[env(safe-area-inset-bottom)]">
           {[
             { id: 'area', label: 'Explore', Icon: MapIcon },
-            { id: 'problem', label: 'Issues', Icon: AlertCircle },
-            { id: 'assistant', label: 'Ask Claude', Icon: Sparkles },
+            { id: 'problem', label: 'Details', Icon: AlertCircle },
+            { id: 'assistant', label: 'Ask', Icon: Sparkles },
             { id: 'home', label: 'About', Icon: Info },
             { id: 'compare', label: 'Compare', Icon: Columns2 },
           ].map(({ id, label, Icon }) => {
             const active = id === 'compare'
-              ? isComparing && mobilePanelOpen && activeTab === 'area'
+              ? isComparing
               : activeTab === id && mobilePanelOpen;
             return (
               <button
@@ -2668,12 +2703,19 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   if (id === 'compare') {
-                    if (isComparing && mobilePanelOpen && activeTab === 'area') {
-                      setIsComparing(false);
-                      setMobilePanelOpen(false);
+                    if (isComparing) {
+                      // Second tap while comparing: open full scorecard, or exit if already open
+                      if (mobilePanelOpen && activeTab === 'area') {
+                        setIsComparing(false);
+                        setMobilePanelOpen(false);
+                      } else {
+                        setActiveTab('area');
+                        setMobilePanelOpen(true);
+                      }
                     } else {
                       setIsComparing(true);
-                      openMobileTab('area');
+                      setActiveTab('area');
+                      setMobilePanelOpen(false); // map-first + peek
                     }
                     return;
                   }

@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Target, CheckCircle2, Sparkles, ArrowLeft, ChevronDown, Search, Loader2, User, Zap, Check, ChevronRight, MapPin } from 'lucide-react';
 import AreaComparison from './AreaComparison';
 import API_BASE from '../config';
-import { isPlaceBucket } from '../utils/placeIssueBuckets';
+import { isPlaceBucket, matchesDatasetFilters } from '../utils/placeIssueBuckets';
 
 // Google-tier smart number formatter — preserves granularity below 10K
 const formatMetric = (n) => {
@@ -141,7 +141,9 @@ const RegionSearchInput = ({ region, panToRegion, getMapCenter, mapCenter }) => 
 
   return (
     <div className="flex flex-col gap-1.5 relative">
-      <span className="text-[10px] font-bold tracking-widest text-zinc-500 uppercase">Region {region}</span>
+      <span className={`text-[10px] font-bold tracking-widest uppercase ${region === 'A' ? 'text-blue-400' : 'text-purple-400'}`}>
+        Area {region}
+      </span>
       <div className="relative z-50">
         <input
           type="text"
@@ -186,7 +188,7 @@ const RegionSearchInput = ({ region, panToRegion, getMapCenter, mapCenter }) => 
   );
 };
 
-export default function AreaIntelligence({ activeAreaIssues, activeAreaActions = [], activeActionFiltersList = { categories: [], actionTypes: [] }, regionAData, regionBData, impactFilter, setImpactFilter, actionTypeFilter, setActionTypeFilter, ISSUE_CONFIG, setActiveFilters, panToRegion, getMapCenter, getMapBounds, mapCenters, onVerifyIssue, resolvedIssueIds = [], isComparing, setIsComparing, onIssueSelect, onWardInfo }) {
+export default function AreaIntelligence({ activeAreaIssues, activeAreaActions = [], activeActionFiltersList = { categories: [], actionTypes: [] }, regionAData, regionBData, impactFilter, setImpactFilter, actionTypeFilter, setActionTypeFilter, ISSUE_CONFIG, setActiveFilters, panToRegion, getMapCenter, getMapBounds, mapCenters, onVerifyIssue, resolvedIssueIds = [], isComparing, setIsComparing, onIssueSelect, onWardInfo, datasetFilters = [], onBackToMaps, neighbourhoodLabel }) {
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showImpactFeed, setShowImpactFeed] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -197,6 +199,11 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
   useEffect(() => {
     if (!isComparing) setExploredRegion(null);
   }, [isComparing]);
+
+  // Map layers changed — drop a type list that may no longer be selected
+  useEffect(() => {
+    setPlacesList(null);
+  }, [datasetFilters]);
 
   const currentIssues = (isComparing && exploredRegion) ? (exploredRegion === 'A' ? regionAData?.issues || [] : regionBData?.issues || []) : activeAreaIssues;
   const currentActions = (isComparing && exploredRegion) ? (exploredRegion === 'A' ? regionAData?.actions || [] : regionBData?.actions || []) : activeAreaActions;
@@ -246,11 +253,13 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
   const sampleSize = Math.max(currentActions.length, 1);
 
   // Step 3: Exclude Actions AND ANY Ninja-type data — Ninja subcategory in DB is 'Solve Ninjas', not 'Ninja'
+  // Also respect Map layers: empty datasetFilters = Show all
   const unresolvedAreaIssues = currentIssues.filter(issue =>
     !resolvedIssueIds.includes(issue.id) &&
     issue.subcategory !== 'Action' && issue.type !== 'Action' &&
     !String(issue.type || '').toLowerCase().includes('ninja') &&
-    !String(issue.subcategory || '').toLowerCase().includes('ninja')
+    !String(issue.subcategory || '').toLowerCase().includes('ninja') &&
+    matchesDatasetFilters(issue.category, issue.subcategory || issue.type, datasetFilters)
   );
 
   const assetsMap = {};
@@ -316,6 +325,7 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
              regionAData={regionAData} 
              regionBData={regionBData} 
              setIsComparing={setIsComparing}
+             onBackToMaps={onBackToMaps}
              SearchInputA={<RegionSearchInput region="A" panToRegion={panToRegion} getMapCenter={getMapCenter} mapCenter={mapCenters ? mapCenters.A : null} />}
              SearchInputB={<RegionSearchInput region="B" panToRegion={panToRegion} getMapCenter={getMapCenter} mapCenter={mapCenters ? mapCenters.B : null} />}
              onExplore={(region, filter) => {
@@ -539,7 +549,8 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
               )}
               <div>
                 <h2 className="text-xl font-medium text-white tracking-tight">
-                  This neighbourhood {exploredRegion && <span className="text-zinc-500 font-normal">| {exploredRegion === 'A' ? 'This area' : 'Other area'}</span>}
+                  {neighbourhoodLabel || 'This neighbourhood'}
+                  {exploredRegion && <span className="text-zinc-500 font-normal"> · {exploredRegion === 'A' ? 'Area A' : 'Area B'}</span>}
                 </h2>
                 <p className="text-sm text-zinc-400 mt-1">
                   What’s in the map view you’re looking at right now

@@ -48,3 +48,22 @@ export function categoryFromFacets(facets, typeKey) {
   }
   return null;
 }
+
+/**
+ * Whether a place/issue row should appear given Map layers selections.
+ * Empty `datasetFilters` = Show all (no layer restriction).
+ * Keys are "<category>::<subcategory>" or "<category>::*".
+ */
+export function matchesDatasetFilters(category, subcategory, datasetFilters = []) {
+  if (!datasetFilters || datasetFilters.length === 0) return true;
+  const cat = String(category || '');
+  const sub = String(subcategory || '');
+  return datasetFilters.some((key) => {
+    const idx = String(key).indexOf('::');
+    if (idx === -1) return false;
+    const fCat = key.slice(0, idx);
+    const fSub = key.slice(idx + 2);
+    if (fCat !== cat) return false;
+    return fSub === '*' || fSub === sub;
+  });
+}

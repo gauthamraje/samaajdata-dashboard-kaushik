@@ -77,6 +77,7 @@ export default function AreaComparison({
   SearchInputA,
   SearchInputB,
   setIsComparing,
+  onBackToMaps,
 }) {
   const cmA = regionAData?.compareMetrics || emptyMetrics;
   const cmB = regionBData?.compareMetrics || emptyMetrics;
@@ -104,17 +105,28 @@ export default function AreaComparison({
       transition={{ duration: 0.2 }}
       className="flex flex-col h-full absolute inset-0 bg-[#0A0A0A] z-[60]"
     >
-      {/* Sticky exit — always visible while comparing */}
+      {/* Sticky chrome — back to maps keeps compare mode; exit leaves it */}
       <div className="shrink-0 px-5 pt-5 pb-3 border-b border-zinc-800/80 bg-[#0A0A0A]/95 backdrop-blur-sm flex items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={() => setIsComparing(false)}
-          className="flex items-center gap-2 min-h-[40px] px-3 rounded-lg text-xs font-semibold text-zinc-200 bg-zinc-900 border border-zinc-700 hover:bg-zinc-800 hover:text-white transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" /> Exit compare
-        </button>
-        <span className="text-[10px] text-zinc-500 font-medium text-right leading-snug max-w-[12rem]">
-          Pan each map · same metrics
+        <div className="flex items-center gap-2 min-w-0">
+          {typeof onBackToMaps === 'function' && (
+            <button
+              type="button"
+              onClick={onBackToMaps}
+              className="flex items-center gap-2 min-h-[40px] px-3 rounded-lg text-xs font-semibold text-zinc-200 bg-zinc-900 border border-zinc-700 hover:bg-zinc-800 hover:text-white transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" /> Back to maps
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setIsComparing(false)}
+            className="flex items-center gap-2 min-h-[40px] px-3 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white transition-colors"
+          >
+            Exit compare
+          </button>
+        </div>
+        <span className="text-[10px] text-zinc-500 font-medium text-right leading-snug max-w-[10rem] shrink-0">
+          Area A · Area B
         </span>
       </div>
 
@@ -122,7 +134,7 @@ export default function AreaComparison({
       <div className="flex flex-col gap-2">
         <h2 className="text-xl font-medium text-white tracking-tight">Compare two areas</h2>
         <p className="text-sm text-zinc-400 leading-relaxed">
-          You’re comparing two map views. Move each side, then read the scorecard below. Exit anytime from the bar above.
+          Search or pan Area A and Area B on the map, then read schools, health centres, and street issues below.
         </p>
       </div>
 
@@ -131,10 +143,10 @@ export default function AreaComparison({
       <div className="flex justify-between items-center px-1">
         <div className="flex items-center gap-2">
           <div className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-          <span className="text-[10px] font-bold text-zinc-400 tracking-widest uppercase">This area</span>
+          <span className="text-[10px] font-bold text-zinc-400 tracking-widest uppercase">Area A</span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-[10px] font-bold text-zinc-400 tracking-widest uppercase">Other area</span>
+          <span className="text-[10px] font-bold text-zinc-400 tracking-widest uppercase">Area B</span>
           <div className="w-2.5 h-2.5 rounded-full bg-purple-500" />
         </div>
       </div>

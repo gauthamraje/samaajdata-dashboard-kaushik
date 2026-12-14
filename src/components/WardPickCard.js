@@ -19,7 +19,7 @@ export default function WardPickCard({ onSeeWard, onClose, isMobile }) {
       aria-label="Ward at this pin"
     >
       <div className="rounded-2xl border border-zinc-700 bg-[#121212]/95 backdrop-blur-md shadow-2xl p-4">
-        <div className="flex items-start justify-between gap-3 mb-3">
+        <div className="flex items-start justify-between gap-3 mb-2">
           <p className="text-base font-medium text-zinc-100">Ward at this pin</p>
           <button
             type="button"
@@ -30,6 +30,9 @@ export default function WardPickCard({ onSeeWard, onClose, isMobile }) {
             <X className="w-4 h-4" />
           </button>
         </div>
+        <p className="text-xs text-zinc-400 leading-relaxed mb-3">
+          See official ward boundaries and local context for this spot — helpful before you act on street issues nearby.
+        </p>
         <button
           type="button"
           onClick={onSeeWard}

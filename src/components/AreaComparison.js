@@ -220,11 +220,12 @@ export default function AreaComparison({
 
   const anyAreaData = areaRows.some((r) => r.a !== null || r.b !== null);
   const nextSlot = !compareWardA ? 'A' : !compareWardB ? 'B' : null;
+  const bothWards = Boolean(compareWardA && compareWardB);
   const pickHint = !compareWardA
     ? 'Search a place, use your location, or pick Ward A on the map.'
     : !compareWardB
       ? 'Add Ward B the same way — search, locate, or pick on the map.'
-      : 'Both wards selected — numbers update in the table below. Clear one to re-pick.';
+      : 'Both wards selected — clear one to re-pick.';
 
   const submitPlaceSearch = (e) => {
     e?.preventDefault?.();
@@ -232,6 +233,45 @@ export default function AreaComparison({
     if (q.length < 2 || typeof onSearchComparePlace !== 'function') return;
     onSearchComparePlace(q);
   };
+
+  const wardScorecard = (compareWardA || compareWardB) ? (
+    <div className="flex flex-col gap-4 pt-2 border-t border-[#E8E5DE]">
+      <div className="flex justify-between items-center px-1">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0" />
+          <span className="text-[10px] font-bold text-[#4B5059] tracking-widest uppercase truncate">
+            {compareWardA ? wardDisplayName(compareWardA.props || {}) : 'Ward A'}
+          </span>
+        </div>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-[10px] font-bold text-[#4B5059] tracking-widest uppercase truncate text-right">
+            {compareWardB ? wardDisplayName(compareWardB.props || {}) : 'Ward B'}
+          </span>
+          <div className="w-2.5 h-2.5 rounded-full bg-purple-500 shrink-0" />
+        </div>
+      </div>
+      <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest">
+        Nearby (approx)
+      </span>
+      {wardRows.length === 0 && !(compareWardA?.loading || compareWardB?.loading) && (
+        <p className="text-xs text-[#4B5059]">
+          No schools, health centres, or street checks in these ward areas yet — try another city or zoom in.
+        </p>
+      )}
+      {wardRows.map((row) => (
+        <MetricRow
+          key={row.key}
+          label={row.label}
+          valueA={row.a}
+          valueB={row.b}
+          icon={row.icon}
+        />
+      ))}
+      <p className="text-[10px] text-[#9C978D] leading-relaxed">
+        Counts use each ward’s map box (approx). Street checks are citizen street audits (not the raw “Multi” label).
+      </p>
+    </div>
+  ) : null;
 
   return (
     <motion.div
@@ -303,158 +343,150 @@ export default function AreaComparison({
 
         {isWards ? (
           <>
-            {(focusCities.length > 0 || typeof onShowIndia === 'function') && (
-              <div className="flex flex-col gap-1.5">
-                <span className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059]">
-                  Start in a city
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {typeof onShowIndia === 'function' && (
-                    <button
-                      type="button"
-                      onClick={onShowIndia}
-                      className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-                        selectedCity?.name === 'India'
-                          ? 'bg-[#16181D] text-white border-[#16181D]'
-                          : 'bg-white text-[#33363C] border-[#DCD9D2] hover:border-[#9C978D]'
-                      }`}
-                    >
-                      India
-                    </button>
-                  )}
-                  {focusCities.map((city) => {
-                    const active = selectedCity?.name === city.name;
-                    return (
-                      <button
-                        type="button"
-                        key={city.name}
-                        onClick={() => onCitySelect?.(city)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-                          active
-                            ? 'bg-[#16181D] text-white border-[#16181D]'
-                            : 'bg-white text-[#33363C] border-[#DCD9D2] hover:border-[#9C978D]'
-                        }`}
-                      >
-                        {city.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {typeof onSearchComparePlace === 'function' && nextSlot && (
-              <form className="flex flex-col gap-2" onSubmit={submitPlaceSearch}>
-                <label htmlFor="sd-compare-place" className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059]">
-                  {`Find Ward ${nextSlot}`}
-                </label>
-                <div className="flex gap-2">
-                  <div className="relative flex-1 min-w-0">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#4B5059]" aria-hidden />
-                    <input
-                      id="sd-compare-place"
-                      type="search"
-                      autoComplete="off"
-                      value={placeQuery}
-                      onChange={(e) => setPlaceQuery(e.target.value)}
-                      placeholder="Colony, area or city"
-                      disabled={locateCompareBusy}
-                      className="w-full min-h-[44px] pl-10 pr-3 rounded-lg border border-[#DCD9D2] bg-white text-[16px] text-[#16181D] placeholder:text-[#9C978D] focus:outline-none focus:border-[#9C978D]"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={locateCompareBusy || placeQuery.trim().length < 2}
-                    className="shrink-0 min-h-[44px] px-4 rounded-lg bg-[#16181D] text-white text-sm font-semibold disabled:opacity-50"
-                  >
-                    Add
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {typeof onLocateCompareWard === 'function' && (
-              <button
-                type="button"
-                onClick={onLocateCompareWard}
-                disabled={locateCompareBusy}
-                className="w-full min-h-[44px] rounded-lg bg-[#C2410C] text-white font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#9A3412] active:scale-[0.98] transition-all disabled:opacity-60 shadow-sm"
-              >
-                {locateCompareBusy ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Navigation className="w-4 h-4" />
-                )}
-                {locateCompareBusy ? 'Finding your ward…' : 'Use my location'}
-              </button>
-            )}
-
-            {typeof onPickCompareOnMap === 'function' && nextSlot && (
-              <button
-                type="button"
-                onClick={onPickCompareOnMap}
-                className="w-full min-h-[44px] rounded-lg border border-[#DCD9D2] bg-white text-[#16181D] font-semibold text-sm hover:bg-[#F1EFEA] active:scale-[0.98] transition-all"
-              >
-                {`Pick Ward ${nextSlot} on the map`}
-              </button>
-            )}
-
-            {locateCompareError ? (
-              <p className="text-xs text-[#9A3412] leading-relaxed">{locateCompareError}</p>
-            ) : (
-              <p className="text-[11px] text-[#4B5059] leading-relaxed">{pickHint}</p>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <WardSlotCard
-                slot="A"
-                ward={compareWardA}
-                colorClass="bg-blue-500"
-                onClear={() => onClearCompareWard?.('A')}
-                onOpenNukkad={compareWardA ? () => onOpenWardNukkad?.(compareWardA) : undefined}
-              />
-              <WardSlotCard
-                slot="B"
-                ward={compareWardB}
-                colorClass="bg-purple-500"
-                onClear={() => onClearCompareWard?.('B')}
-                onOpenNukkad={compareWardB ? () => onOpenWardNukkad?.(compareWardB) : undefined}
-              />
-            </div>
-
-            {(compareWardA || compareWardB) && (
-              <div className="flex flex-col gap-4 pt-2 border-t border-[#E8E5DE]">
-                <div className="flex justify-between items-center px-1">
-                  <div className="flex items-center gap-2">
-                    <div className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-                    <span className="text-[10px] font-bold text-[#4B5059] tracking-widest uppercase">Ward A</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-bold text-[#4B5059] tracking-widest uppercase">Ward B</span>
-                    <div className="w-2.5 h-2.5 rounded-full bg-purple-500" />
-                  </div>
-                </div>
-                <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest">
-                  Nearby (approx)
-                </span>
-                {wardRows.length === 0 && !(compareWardA?.loading || compareWardB?.loading) && (
-                  <p className="text-xs text-[#4B5059]">
-                    No schools, health centres, or street checks in these ward areas yet — try another city or zoom in.
-                  </p>
-                )}
-                {wardRows.map((row) => (
-                  <MetricRow
-                    key={row.key}
-                    label={row.label}
-                    valueA={row.a}
-                    valueB={row.b}
-                    icon={row.icon}
+            {/* When both wards are set: A|B identity first, then scorecard. Pick UI only while choosing. */}
+            {bothWards ? (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <WardSlotCard
+                    slot="A"
+                    ward={compareWardA}
+                    colorClass="bg-blue-500"
+                    onClear={() => onClearCompareWard?.('A')}
+                    onOpenNukkad={compareWardA ? () => onOpenWardNukkad?.(compareWardA) : undefined}
                   />
-                ))}
-                <p className="text-[10px] text-[#9C978D] leading-relaxed">
-                  Counts use each ward’s map box (approx). Street checks are citizen street audits (not the raw “Multi” label).
-                </p>
-              </div>
+                  <WardSlotCard
+                    slot="B"
+                    ward={compareWardB}
+                    colorClass="bg-purple-500"
+                    onClear={() => onClearCompareWard?.('B')}
+                    onOpenNukkad={compareWardB ? () => onOpenWardNukkad?.(compareWardB) : undefined}
+                  />
+                </div>
+                {wardScorecard}
+              </>
+            ) : (
+              <>
+                {(focusCities.length > 0 || typeof onShowIndia === 'function') && (
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059]">
+                      Start in a city
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {typeof onShowIndia === 'function' && (
+                        <button
+                          type="button"
+                          onClick={onShowIndia}
+                          className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                            selectedCity?.name === 'India'
+                              ? 'bg-[#16181D] text-white border-[#16181D]'
+                              : 'bg-white text-[#33363C] border-[#DCD9D2] hover:border-[#9C978D]'
+                          }`}
+                        >
+                          India
+                        </button>
+                      )}
+                      {focusCities.map((city) => {
+                        const active = selectedCity?.name === city.name;
+                        return (
+                          <button
+                            type="button"
+                            key={city.name}
+                            onClick={() => onCitySelect?.(city)}
+                            className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                              active
+                                ? 'bg-[#16181D] text-white border-[#16181D]'
+                                : 'bg-white text-[#33363C] border-[#DCD9D2] hover:border-[#9C978D]'
+                            }`}
+                          >
+                            {city.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {typeof onSearchComparePlace === 'function' && nextSlot && (
+                  <form className="flex flex-col gap-2" onSubmit={submitPlaceSearch}>
+                    <label htmlFor="sd-compare-place" className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059]">
+                      {`Find Ward ${nextSlot}`}
+                    </label>
+                    <div className="flex gap-2">
+                      <div className="relative flex-1 min-w-0">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#4B5059]" aria-hidden />
+                        <input
+                          id="sd-compare-place"
+                          type="search"
+                          autoComplete="off"
+                          value={placeQuery}
+                          onChange={(e) => setPlaceQuery(e.target.value)}
+                          placeholder="Colony, area or city"
+                          disabled={locateCompareBusy}
+                          className="w-full min-h-[44px] pl-10 pr-3 rounded-lg border border-[#DCD9D2] bg-white text-[16px] text-[#16181D] placeholder:text-[#9C978D] focus:outline-none focus:border-[#9C978D]"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={locateCompareBusy || placeQuery.trim().length < 2}
+                        className="shrink-0 min-h-[44px] px-4 rounded-lg bg-[#16181D] text-white text-sm font-semibold disabled:opacity-50"
+                      >
+                        Add
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {typeof onLocateCompareWard === 'function' && (
+                  <button
+                    type="button"
+                    onClick={onLocateCompareWard}
+                    disabled={locateCompareBusy}
+                    className="w-full min-h-[44px] rounded-lg bg-[#C2410C] text-white font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#9A3412] active:scale-[0.98] transition-all disabled:opacity-60 shadow-sm"
+                  >
+                    {locateCompareBusy ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Navigation className="w-4 h-4" />
+                    )}
+                    {locateCompareBusy ? 'Finding your ward…' : 'Use my location'}
+                  </button>
+                )}
+
+                {typeof onPickCompareOnMap === 'function' && nextSlot && (
+                  <button
+                    type="button"
+                    onClick={onPickCompareOnMap}
+                    className="w-full min-h-[44px] rounded-lg border border-[#DCD9D2] bg-white text-[#16181D] font-semibold text-sm hover:bg-[#F1EFEA] active:scale-[0.98] transition-all"
+                  >
+                    {`Pick Ward ${nextSlot} on the map`}
+                  </button>
+                )}
+
+                {locateCompareError ? (
+                  <p className="text-xs text-[#9A3412] leading-relaxed">{locateCompareError}</p>
+                ) : (
+                  <p className="text-[11px] text-[#4B5059] leading-relaxed">{pickHint}</p>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <WardSlotCard
+                    slot="A"
+                    ward={compareWardA}
+                    colorClass="bg-blue-500"
+                    onClear={() => onClearCompareWard?.('A')}
+                    onOpenNukkad={compareWardA ? () => onOpenWardNukkad?.(compareWardA) : undefined}
+                  />
+                  <WardSlotCard
+                    slot="B"
+                    ward={compareWardB}
+                    colorClass="bg-purple-500"
+                    onClear={() => onClearCompareWard?.('B')}
+                    onOpenNukkad={compareWardB ? () => onOpenWardNukkad?.(compareWardB) : undefined}
+                  />
+                </div>
+
+                {wardScorecard}
+              </>
             )}
           </>
         ) : (

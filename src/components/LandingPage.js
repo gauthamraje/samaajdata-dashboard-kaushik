@@ -275,6 +275,41 @@ export default function LandingPage({ onExplore, onCompare, onOpenMap, onData, o
           </p>
         </section>
 
+        <section className="sd-sec sd-compare-preview" aria-labelledby="sd-compare-preview">
+          <div className="sd-compare-layout">
+            <div className="sd-compare-copy">
+              <h2 id="sd-compare-preview">See how Compare works</h2>
+              <p className="sd-muted">
+                Pick two wards and read the same numbers side by side — schools, health centres, street checks, and more.
+              </p>
+              <button type="button" className="sd-btn sd-btn-act sd-compare-cta" onClick={() => onCompare?.()}>
+                Compare wards
+              </button>
+            </div>
+            <button
+              type="button"
+              className="sd-compare-shot"
+              onClick={() => onCompare?.()}
+              aria-label="Open Compare wards"
+            >
+              <img
+                src={`${process.env.PUBLIC_URL || ''}/home/compare-preview.jpg`}
+                alt="Compare wards scorecard showing Ward A and Ward B side by side with nearby counts"
+                width={864}
+                height={1152}
+                loading="lazy"
+                decoding="async"
+              />
+              <span className="sd-compare-shot-cta">
+                Compare wards
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                  <path d="M5 12h14M13 5l7 7-7 7" />
+                </svg>
+              </span>
+            </button>
+          </div>
+        </section>
+
         <section className="sd-sec sd-purpose" aria-labelledby="sd-purpose">
           <h2 id="sd-purpose">Why SamaajData exists</h2>
           <p>

@@ -443,6 +443,92 @@ input:focus::placeholder {
   max-width: 70ch;
 }
 
+.sd-compare-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sd-compare-copy h2 {
+  margin: 0 0 10px;
+}
+
+.sd-compare-copy .sd-muted {
+  margin: 0 0 16px;
+  max-width: 42rem;
+}
+
+.sd-compare-cta {
+  display: none;
+}
+
+.sd-compare-shot {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  background: #fff;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  box-shadow: 0 8px 28px rgba(22, 24, 29, 0.06);
+}
+
+.sd-compare-shot:hover {
+  border-color: #9c978d;
+}
+
+.sd-compare-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  vertical-align: top;
+}
+
+.sd-compare-shot-cta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  font-weight: 800;
+  color: var(--act);
+  border-top: 1px solid var(--line);
+  background: #fff;
+}
+
+@media (min-width: 720px) {
+  .sd-compare-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 400px);
+    gap: 28px 40px;
+    align-items: start;
+  }
+
+  .sd-compare-copy {
+    padding-top: 8px;
+  }
+
+  .sd-compare-cta {
+    display: inline-flex;
+  }
+
+  .sd-compare-shot {
+    max-width: none;
+    justify-self: stretch;
+  }
+
+  /* Copy column has the primary CTA; keep the shot clickable without a second footer strip */
+  .sd-compare-shot-cta {
+    display: none;
+  }
+}
+
 .sd-ways {
   display: grid;
   gap: 10px;

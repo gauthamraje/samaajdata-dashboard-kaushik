@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Target, CheckCircle2, ArrowLeft, ChevronDown, Search, Loader2, User, Zap, Check, ChevronRight, MapPin, Navigation, Users } from 'lucide-react';
+import { Target, CheckCircle2, ArrowLeft, ChevronDown, Search, Loader2, User, Zap, Check, ChevronRight, MapPin, Navigation, Users, Layers } from 'lucide-react';
 import { OVERVIEW_ZOOM_MAX } from '../geo/boundaries';
 
 /** Citizen-facing labels for the s1d-style “in this part of the map” list */
@@ -217,13 +217,16 @@ const RegionSearchInput = ({ region, panToRegion, getMapCenter, mapCenter }) => 
   );
 };
 
-export default function AreaIntelligence({ activeAreaIssues, activeAreaActions = [], activeActionFiltersList = { categories: [], actionTypes: [] }, regionAData, regionBData, impactFilter, setImpactFilter, actionTypeFilter, setActionTypeFilter, ISSUE_CONFIG, setActiveFilters, panToRegion, getMapCenter, getMapBounds, mapCenters, onVerifyIssue, resolvedIssueIds = [], isComparing, setIsComparing, onStartCompare, compareMode = 'wards', onCompareModeChange, compareWardA = null, compareWardB = null, onClearCompareWard, onLocateCompareWard, onSearchComparePlace, onPickCompareOnMap, locateCompareBusy = false, locateCompareError = '', onIssueSelect, onWardInfo, datasetFilters = [], onBackToMaps, neighbourhoodLabel, mapZoom = 12, selectedCity = null, focusCities = [], onCitySelect, onLocateMe, locateBusy = false, onShowIndia, onOpenActiveCitizens, activeCitizensTotal = 0, activeCitizensLoading = false, citySummary = null, citySummaryOpen = false, onToggleCitySummary, selectedWard = null, onClearSelectedWard, onOpenWardNukkad, onOpenWardActiveCitizens }) {
+export default function AreaIntelligence({ activeAreaIssues, activeAreaActions = [], activeActionFiltersList = { categories: [], actionTypes: [] }, regionAData, regionBData, impactFilter, setImpactFilter, actionTypeFilter, setActionTypeFilter, ISSUE_CONFIG, setActiveFilters, panToRegion, getMapCenter, getMapBounds, mapCenters, onVerifyIssue, resolvedIssueIds = [], isComparing, setIsComparing, onStartCompare, compareMode = 'wards', onCompareModeChange, compareWardA = null, compareWardB = null, onClearCompareWard, onLocateCompareWard, onSearchComparePlace, onPickCompareOnMap, locateCompareBusy = false, locateCompareError = '', onIssueSelect, onWardInfo, datasetFilters = [], onBackToMaps, onOpenMapLayers, onSearchExplorePlace, neighbourhoodLabel, mapZoom = 12, selectedCity = null, focusCities = [], onCitySelect, onLocateMe, locateBusy = false, onShowIndia, onOpenActiveCitizens, activeCitizensTotal = 0, activeCitizensLoading = false, citySummary = null, citySummaryOpen = false, onToggleCitySummary, selectedWard = null, onClearSelectedWard, onOpenWardNukkad, onOpenWardActiveCitizens, isMobile = false }) {
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showImpactFeed, setShowImpactFeed] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [activeCategory, setActiveCategory] = useState('Safety');
   const [exploredRegion, setExploredRegion] = useState(null);
   const [placesList, setPlacesList] = useState(null); // { type, kind, items, total, truncated, loading, error }
+  const [exploreQuery, setExploreQuery] = useState('');
+  const [exploreSearchBusy, setExploreSearchBusy] = useState(false);
+  const [exploreSearchErr, setExploreSearchErr] = useState('');
 
   useEffect(() => {
     if (!isComparing) setExploredRegion(null);
@@ -583,141 +586,38 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
             transition={{ duration: 0.2 }}
             className="p-8 flex flex-col gap-6 h-full overflow-y-auto absolute inset-0 bg-[#F6F5F2]"
           >
-            {/* Focus mode hides navigate chrome; otherwise India / city jump */}
+            {/* Title + city summary first — data list follows; place controls sit below */}
             {!selectedWard && (
-              <>
-                <div className="flex flex-col gap-5">
-                  {exploredRegion && (
-                    <button
-                      onClick={() => setExploredRegion(null)}
-                      className="flex items-center gap-2 text-xs font-medium text-emerald-500 hover:text-emerald-400 transition-colors w-max"
-                    >
-                      <ArrowLeft className="w-4 h-4" />
-                      Back to Comparison
-                    </button>
-                  )}
-                  {(() => {
-                    const isOverview =
-                      (selectedCity && selectedCity.name === 'India') ||
-                      (Number.isFinite(mapZoom) && mapZoom <= OVERVIEW_ZOOM_MAX);
-                    const title = isOverview
-                      ? 'India overview'
-                      : (neighbourhoodLabel || selectedCity?.name || 'This neighbourhood');
-                    const subtitle = isOverview
-                      ? 'Datasets across the country — locate yourself or pick a city to go local'
-                      : 'What’s in the map view you’re looking at right now';
-                    return (
-                      <div>
-                        <h2 className="text-xl font-medium text-[#16181D] tracking-tight">
-                          {title}
-                          {exploredRegion && <span className="text-[#4B5059] font-normal"> · {exploredRegion === 'A' ? 'Area A' : 'Area B'}</span>}
-                        </h2>
-                        <p className="text-sm text-[#4B5059] mt-1 leading-relaxed">{subtitle}</p>
-                      </div>
-                    );
-                  })()}
-
-                  {(typeof onLocateMe === 'function' || (focusCities && focusCities.length > 0)) && (
-                    <div className="flex flex-col gap-2.5">
-                      {typeof onLocateMe === 'function' && (
-                        <button
-                          type="button"
-                          onClick={onLocateMe}
-                          disabled={locateBusy}
-                          className="w-full min-h-[44px] rounded-lg bg-[#C2410C] text-white font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#9A3412] active:scale-[0.98] transition-all disabled:opacity-60 shadow-sm"
-                        >
-                          {locateBusy ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <Navigation className="w-4 h-4" />
-                          )}
-                          {locateBusy ? 'Finding you…' : 'Use my location'}
-                        </button>
-                      )}
-                      {focusCities.length > 0 && (
-                        <div className="flex flex-col gap-1.5">
-                          <span className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059]">Cities with coverage</span>
-                          <div className="flex flex-wrap gap-1.5">
-                            {typeof onShowIndia === 'function' && (
-                              <button
-                                type="button"
-                                onClick={onShowIndia}
-                                className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-                                  selectedCity?.name === 'India'
-                                    ? 'bg-[#16181D] text-white border-[#16181D]'
-                                    : 'bg-white text-[#33363C] border-[#DCD9D2] hover:border-[#9C978D]'
-                                }`}
-                              >
-                                India
-                              </button>
-                            )}
-                            {focusCities.map((city) => {
-                              const active = selectedCity?.name === city.name;
-                              return (
-                                <button
-                                  type="button"
-                                  key={city.name}
-                                  onClick={() => onCitySelect?.(city)}
-                                  className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-                                    active
-                                      ? 'bg-[#16181D] text-white border-[#16181D]'
-                                      : 'bg-white text-[#33363C] border-[#DCD9D2] hover:border-[#9C978D]'
-                                  }`}
-                                >
-                                  {city.name}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
+              <div className="flex flex-col gap-5">
+                {exploredRegion && (
+                  <button
+                    onClick={() => setExploredRegion(null)}
+                    className="flex items-center gap-2 text-xs font-medium text-emerald-500 hover:text-emerald-400 transition-colors w-max"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    Back to Comparison
+                  </button>
+                )}
+                {(() => {
+                  const isOverview =
+                    (selectedCity && selectedCity.name === 'India') ||
+                    (Number.isFinite(mapZoom) && mapZoom <= OVERVIEW_ZOOM_MAX);
+                  const title = isOverview
+                    ? 'India overview'
+                    : (neighbourhoodLabel || selectedCity?.name || 'This neighbourhood');
+                  const subtitle = isOverview
+                    ? 'What’s on the map across the country — pick a city below to go local'
+                    : 'What’s in the map view you’re looking at right now';
+                  return (
+                    <div>
+                      <h2 className="text-xl font-medium text-[#16181D] tracking-tight">
+                        {title}
+                        {exploredRegion && <span className="text-[#4B5059] font-normal"> · {exploredRegion === 'A' ? 'Area A' : 'Area B'}</span>}
+                      </h2>
+                      <p className="text-sm text-[#4B5059] mt-1 leading-relaxed">{subtitle}</p>
                     </div>
-                  )}
-
-                  {(() => {
-                    const isOverview =
-                      (selectedCity && selectedCity.name === 'India') ||
-                      (Number.isFinite(mapZoom) && mapZoom <= OVERVIEW_ZOOM_MAX);
-                    return (
-                      <div className="flex flex-col gap-2">
-                        {typeof onOpenActiveCitizens === 'function' && (
-                          <button
-                            type="button"
-                            onClick={onOpenActiveCitizens}
-                            className="w-full min-h-[44px] rounded-lg border border-[#DCD9D2] bg-white text-[#16181D] font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#F1EFEA] active:scale-[0.98] transition-all"
-                          >
-                            <Users className="w-4 h-4 text-emerald-600" />
-                            Active citizens
-                            <span className="text-[11px] font-bold text-[#4B5059] tabular-nums">
-                              {activeCitizensLoading ? '…' : activeCitizensTotal > 0 ? activeCitizensTotal.toLocaleString('en-IN') : '0'}
-                            </span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => (typeof onStartCompare === 'function' ? onStartCompare() : setIsComparing(true))}
-                          className="w-full min-h-[44px] rounded-lg border border-[#DCD9D2] bg-white text-[#16181D] font-semibold text-sm hover:bg-[#F1EFEA] active:scale-[0.98] transition-all"
-                        >
-                          Compare wards
-                        </button>
-                        {!isOverview && typeof onWardInfo === 'function' && (
-                          <button
-                            type="button"
-                            onClick={onWardInfo}
-                            className="w-full min-h-[44px] rounded-lg border border-[#DCD9D2] bg-transparent text-[#16181D] font-semibold text-sm hover:bg-[#F1EFEA] active:scale-[0.98] transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9C978D]"
-                          >
-                            Ward info
-                          </button>
-                        )}
-                        {!isOverview && (
-                          <p className="text-[11px] text-[#4B5059] leading-relaxed">
-                            Zoom in to a street to see what people found there.
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })()}
-                </div>
+                  );
+                })()}
                 {citySummary && citySummary.cityName && citySummary.cityName !== 'India' && (
                   <CitySummaryCard
                     cityName={citySummary.cityName}
@@ -728,9 +628,7 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                     onToggle={onToggleCitySummary}
                   />
                 )}
-
-                <div className="w-full h-px bg-[#E8E5DE]" />
-              </>
+              </div>
             )}
 
             {/* Boundary focus OR s1d-style in-this-view list */}
@@ -802,34 +700,13 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                         )}
                       </div>
 
-                      {detailRows.length > 0 && (
-                        <dl className="flex flex-col gap-2">
-                          {detailRows.map(([label, value]) => (
-                            <div key={label} className="flex gap-3 text-sm">
-                              <dt className="w-28 shrink-0 text-[#4B5059]">{label}</dt>
-                              <dd className="text-[#16181D] font-medium min-w-0 break-words">{value}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                      )}
-
-                      {localities.length > 0 && (
-                        <div>
-                          <p className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059] mb-1.5">Localities</p>
-                          <p className="text-sm text-[#33363C] leading-relaxed">
-                            {localities.slice(0, 8).join(' · ')}
-                            {localities.length > 8 ? ` · +${localities.length - 8} more` : ''}
-                          </p>
-                        </div>
-                      )}
-
+                      {/* Datasets first — what you’re seeing on the map */}
                       {selectedWard.loading ? (
                         <div className="flex items-center justify-center py-8">
                           <Loader2 className="w-5 h-5 animate-spin text-[#4B5059]" />
                         </div>
                       ) : (
                         <>
-                          <div className="w-full h-px bg-[#E8E5DE]" />
                           <div className="flex flex-col gap-1">
                             <h3 className="text-sm font-semibold text-[#16181D]">{countsLabel}</h3>
                             <p className="text-sm text-[#4B5059]">{countsBlurb}</p>
@@ -890,7 +767,7 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                         {!isAc && typeof onOpenWardNukkad === 'function' && (
                           <button
                             type="button"
-                            onClick={onOpenWardNukkad}
+                            onClick={() => onOpenWardNukkad()}
                             className="w-full min-h-[44px] rounded-lg border border-[#DCD9D2] bg-white text-[#16181D] font-semibold text-sm hover:bg-[#F1EFEA] active:scale-[0.98] transition-all"
                           >
                             More ward info on Nukkad
@@ -906,16 +783,43 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                             MLA affidavit
                           </a>
                         )}
-                        <p className="text-[10px] text-[#9C978D] leading-relaxed">
-                          Counts use the boundary’s map box (approx). Exact polygon filter needs a later server endpoint.
-                        </p>
                       </div>
+
+                      <div className="w-full h-px bg-[#E8E5DE]" />
+
+                      {detailRows.length > 0 && (
+                        <dl className="flex flex-col gap-2">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059]">
+                            {isAc ? 'Constituency facts' : 'Ward facts'}
+                          </p>
+                          {detailRows.map(([label, value]) => (
+                            <div key={label} className="flex gap-3 text-sm">
+                              <dt className="w-28 shrink-0 text-[#4B5059]">{label}</dt>
+                              <dd className="text-[#16181D] font-medium min-w-0 break-words">{value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      )}
+
+                      {localities.length > 0 && (
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059] mb-1.5">Localities</p>
+                          <p className="text-sm text-[#33363C] leading-relaxed">
+                            {localities.slice(0, 8).join(' · ')}
+                            {localities.length > 8 ? ` · +${localities.length - 8} more` : ''}
+                          </p>
+                        </div>
+                      )}
+
+                      <p className="text-[10px] text-[#9C978D] leading-relaxed">
+                        Counts use the boundary’s map box (approx). Exact polygon filter needs a later server endpoint.
+                      </p>
                     </>
                   );
                 })()}
               </div>
             ) : (
-              <div className="flex flex-col gap-3 pb-8 scroll-mt-6" ref={assetsRef}>
+              <div className="flex flex-col gap-3 scroll-mt-6" ref={assetsRef}>
                 <div className="flex flex-col gap-1">
                   <h3 className="text-sm font-semibold text-[#16181D]">In this part of the map</h3>
                   <p className="text-sm text-[#4B5059]">
@@ -928,7 +832,7 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                 <div className="flex flex-col" ref={challengesRef}>
                   {viewTypeRows.length === 0 ? (
                     <div className="w-full p-4 rounded-xl border border-[#DCD9D2] border-dashed flex items-center justify-center">
-                      <p className="text-xs text-[#4B5059]">Pan, zoom, or pick a city — then check again.</p>
+                      <p className="text-xs text-[#4B5059]">Pan, zoom, or pick a city below — then check again.</p>
                     </div>
                   ) : (
                     viewTypeRows.map(([type, count], index) => {
@@ -962,6 +866,186 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                     Tap a row for a list in this view. With Boundaries on, tap a ward or constituency for details.
                   </p>
                 )}
+              </div>
+            )}
+
+            {/* Place selection + standard actions — below map data */}
+            {!selectedWard && (
+              <div className="flex flex-col gap-5 pb-8">
+                <div className="w-full h-px bg-[#E8E5DE]" />
+                {(typeof onLocateMe === 'function' || (focusCities && focusCities.length > 0) || typeof onSearchExplorePlace === 'function') && (
+                  <div className="flex flex-col gap-2.5">
+                    {typeof onSearchExplorePlace === 'function' && (
+                      <form
+                        className="flex flex-col gap-2"
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          const q = exploreQuery.trim();
+                          if (q.length < 2 || exploreSearchBusy) return;
+                          setExploreSearchErr('');
+                          setExploreSearchBusy(true);
+                          try {
+                            const ok = await onSearchExplorePlace(q);
+                            if (!ok) setExploreSearchErr('Could not find that place. Try a colony, area or city name.');
+                          } finally {
+                            setExploreSearchBusy(false);
+                          }
+                        }}
+                      >
+                        <label htmlFor="sd-explore-place" className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059]">
+                          Find a place
+                        </label>
+                        <div className="flex gap-2">
+                          <div className="relative flex-1 min-w-0">
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#4B5059]" aria-hidden />
+                            <input
+                              id="sd-explore-place"
+                              type="search"
+                              autoComplete="off"
+                              value={exploreQuery}
+                              onChange={(e) => setExploreQuery(e.target.value)}
+                              placeholder="Colony, area or city"
+                              disabled={exploreSearchBusy}
+                              className="w-full min-h-[44px] pl-10 pr-3 rounded-lg border border-[#DCD9D2] bg-white text-[16px] text-[#16181D] placeholder:text-[#9C978D] focus:outline-none focus:border-[#9C978D]"
+                            />
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={exploreSearchBusy || exploreQuery.trim().length < 2}
+                            className="shrink-0 min-h-[44px] px-4 rounded-lg bg-[#16181D] text-white text-sm font-semibold disabled:opacity-50"
+                          >
+                            {exploreSearchBusy ? '…' : 'Go'}
+                          </button>
+                        </div>
+                        {exploreSearchErr ? (
+                          <p className="text-xs text-[#9A3412] leading-relaxed">{exploreSearchErr}</p>
+                        ) : null}
+                      </form>
+                    )}
+                    {typeof onLocateMe === 'function' && (
+                      <button
+                        type="button"
+                        onClick={onLocateMe}
+                        disabled={locateBusy}
+                        className={
+                          isMobile
+                            ? 'w-full min-h-[44px] rounded-lg bg-[#C2410C] text-white font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#9A3412] active:scale-[0.98] transition-all disabled:opacity-60 shadow-sm'
+                            : 'w-full min-h-[44px] rounded-lg border border-[#DCD9D2] bg-white text-[#16181D] font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#F1EFEA] active:scale-[0.98] transition-all disabled:opacity-60'
+                        }
+                      >
+                        {locateBusy ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Navigation className="w-4 h-4" />
+                        )}
+                        {locateBusy ? 'Finding you…' : 'Use my location'}
+                      </button>
+                    )}
+                    {focusCities.length > 0 && (
+                      <div className="flex flex-col gap-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059]">Cities with coverage</span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {typeof onShowIndia === 'function' && (
+                            <button
+                              type="button"
+                              onClick={onShowIndia}
+                              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                                selectedCity?.name === 'India'
+                                  ? 'bg-[#16181D] text-white border-[#16181D]'
+                                  : 'bg-white text-[#33363C] border-[#DCD9D2] hover:border-[#9C978D]'
+                              }`}
+                            >
+                              India
+                            </button>
+                          )}
+                          {focusCities.map((city) => {
+                            const active = selectedCity?.name === city.name;
+                            return (
+                              <button
+                                type="button"
+                                key={city.name}
+                                onClick={() => onCitySelect?.(city)}
+                                className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                                  active
+                                    ? 'bg-[#16181D] text-white border-[#16181D]'
+                                    : 'bg-white text-[#33363C] border-[#DCD9D2] hover:border-[#9C978D]'
+                                }`}
+                              >
+                                {city.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {(() => {
+                  const isOverview =
+                    (selectedCity && selectedCity.name === 'India') ||
+                    (Number.isFinite(mapZoom) && mapZoom <= OVERVIEW_ZOOM_MAX);
+                  return (
+                    <div className="flex flex-col gap-2">
+                      {typeof onOpenMapLayers === 'function' && (
+                        <button
+                          type="button"
+                          onClick={onOpenMapLayers}
+                          className="w-full min-h-[44px] rounded-lg border border-[#DCD9D2] bg-white text-[#16181D] font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#F1EFEA] active:scale-[0.98] transition-all"
+                        >
+                          <Layers className="w-4 h-4 text-[#C2410C]" />
+                          What to show on the map
+                          {datasetFilters.length > 0 ? (
+                            <span className="text-[11px] font-bold text-[#4B5059] tabular-nums">
+                              {datasetFilters.length}
+                            </span>
+                          ) : null}
+                        </button>
+                      )}
+                      {typeof onOpenActiveCitizens === 'function' && (
+                        <button
+                          type="button"
+                          onClick={onOpenActiveCitizens}
+                          className="w-full min-h-[44px] rounded-lg border border-[#DCD9D2] bg-white text-[#16181D] font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#F1EFEA] active:scale-[0.98] transition-all"
+                        >
+                          <Users className="w-4 h-4 text-emerald-600" />
+                          Active citizens
+                          <span className="text-[11px] font-bold text-[#4B5059] tabular-nums">
+                            {activeCitizensLoading ? '…' : activeCitizensTotal > 0 ? activeCitizensTotal.toLocaleString('en-IN') : '0'}
+                          </span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => (typeof onStartCompare === 'function' ? onStartCompare() : setIsComparing(true))}
+                        className="w-full min-h-[44px] rounded-lg border border-[#DCD9D2] bg-white text-[#16181D] font-semibold text-sm hover:bg-[#F1EFEA] active:scale-[0.98] transition-all"
+                      >
+                        Compare wards
+                      </button>
+                      {!isOverview && typeof onWardInfo === 'function' && (
+                        <button
+                          type="button"
+                          onClick={onWardInfo}
+                          className="w-full min-h-[44px] rounded-lg border border-[#DCD9D2] bg-transparent text-[#16181D] font-semibold text-sm hover:bg-[#F1EFEA] active:scale-[0.98] transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9C978D]"
+                        >
+                          Ward info
+                        </button>
+                      )}
+                      {!isOverview && (
+                        <p className="text-[11px] text-[#4B5059] leading-relaxed">
+                          {isMobile
+                            ? 'Zoom in to a street to see what people found there.'
+                            : 'Tap a ward on the map for details, or use Map layers (top-left) to choose what shows.'}
+                        </p>
+                      )}
+                      {isOverview && !isMobile && (
+                        <p className="text-[11px] text-[#4B5059] leading-relaxed">
+                          Pick a city above, search the header bar, or use locate on the map.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             )}
 

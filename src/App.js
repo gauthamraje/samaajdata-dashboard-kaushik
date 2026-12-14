@@ -8,8 +8,6 @@ const TILE_API_BASE =
   API_BASE ||
   (typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '');
 import CompareMobileSheet from './components/CompareMobileSheet';
-import NeighbourhoodChip from './components/NeighbourhoodChip';
-import ViewportPlacesStrip from './components/ViewportPlacesStrip';
 import {
   Search,
   ChevronRight,
@@ -95,6 +93,7 @@ import {
   setCompareWardFeatures,
   findWardFeatureAt,
   syncBoundaries,
+  wardDisplayName,
 } from './geo/boundaries';
 
 // Dataset filters come from the data (/api/tiles/filters), never from a hardcoded list.
@@ -412,7 +411,16 @@ export default function App() {
   const issueMarkersRef = useRef({});
   const markerClusterGroupRef = useRef(null);
   const isMobile = useIsMobile();
-  const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
+  /** Mobile Map opens Explore sheet first (like Compare), unless deep-linked into compare. */
+  const [mobilePanelOpen, setMobilePanelOpen] = useState(() => {
+    try {
+      const mobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches;
+      const comparing = new URLSearchParams(window.location.search).get('compare') === '1';
+      return Boolean(mobile && !comparing);
+    } catch {
+      return false;
+    }
+  });
 
   // Auth & State Management
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -473,10 +481,6 @@ export default function App() {
   const [neighbourhoodLabel, setNeighbourhoodLabel] = useState('');
   const [neighbourhoodLoading, setNeighbourhoodLoading] = useState(false);
   const neighbourhoodGeoRef = useRef(null);
-  /** Mobile: hide places strip by default so the map stays readable (Show places restores). */
-  const [viewportStripHidden, setViewportStripHidden] = useState(() =>
-    typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
-  );
   // Quieter first paint: places strip + zoom appear after pan/zoom or a short delay
   const [mapToolsRevealed, setMapToolsRevealed] = useState(false);
   const mapToolsRevealArmedRef = useRef(false);
@@ -551,6 +555,10 @@ export default function App() {
   const exitCompare = () => {
     setIsComparing(false);
     clearCompareQueryParam();
+    if (isMobileRef.current) {
+      setActiveTab('area');
+      setMobilePanelOpen(true);
+    }
   };
 
   // Ensure landing CSS cannot leak onto the map shell (height:auto on #root kills MapLibre tiles).
@@ -1169,6 +1177,13 @@ export default function App() {
   };
   loadCitySummaryRef.current = loadCitySummary;
 
+  /** Mobile Explore: after a place choice, close the sheet so the map is visible. */
+  const dismissMobileExploreSheet = () => {
+    if (isMobileRef.current && !isComparingRef.current) {
+      setMobilePanelOpen(false);
+    }
+  };
+
   const handleCitySelect = async (city) => {
     setSelectedCity(city);
     setShowCityDropdown(false);
@@ -1183,7 +1198,10 @@ export default function App() {
     loadCitySummary(city);
 
     const map = mapInstance.current;
-    if (!map) return;
+    if (!map) {
+      dismissMobileExploreSheet();
+      return;
+    }
 
     // Cancel any in-flight density settle from locate / search
     densitySettleGenRef.current += 1;
@@ -1203,6 +1221,7 @@ export default function App() {
           duration: 1200,
         });
       }
+      dismissMobileExploreSheet();
       return;
     }
 
@@ -1212,6 +1231,7 @@ export default function App() {
       const bounds = cityId ? await getCityFitBounds(cityId) : null;
       if (bounds) {
         map.fitBounds(bounds, { padding: 56, duration: 1400, maxZoom: 12 });
+        dismissMobileExploreSheet();
         return;
       }
     } catch (err) {
@@ -1223,6 +1243,7 @@ export default function App() {
       zoom: 11,
       duration: 1400,
     });
+    dismissMobileExploreSheet();
   };
 
   const handleLocateMe = () => {
@@ -1255,6 +1276,7 @@ export default function App() {
           return dlat < 0.6 && dlon < 0.6;
         });
         if (near) setSelectedCity(near);
+        dismissMobileExploreSheet();
       },
       () => {
         setLocateBusy(false);
@@ -1262,6 +1284,27 @@ export default function App() {
       },
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
     );
+  };
+
+  /** Explore sheet search — find a place, fly the map, close sheet on mobile. */
+  const searchExplorePlace = async (query) => {
+    const q = String(query || '').trim();
+    if (q.length < 2) return false;
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=1`,
+        { headers: { Accept: 'application/json' } }
+      );
+      const data = await res.json();
+      const hit = Array.isArray(data) && data[0];
+      if (!hit) return false;
+      handleSelectLocation(hit);
+      dismissMobileExploreSheet();
+      return true;
+    } catch (err) {
+      console.error('Explore place search failed', err);
+      return false;
+    }
   };
 
   const handleVerifyIssue = (category = null) => {
@@ -2927,9 +2970,6 @@ export default function App() {
             </AnimatePresence>
           </div>
 
-          <div className="h-6 w-[1px] bg-[#DCD9D2] hidden sm:block" />
-
-          {null}
         </div>
       </nav>
 
@@ -3019,6 +3059,14 @@ export default function App() {
                   locateCompareError={locateCompareError}
                   datasetFilters={datasetFilters}
                   onBackToMaps={() => setMobilePanelOpen(false)}
+                  isMobile={isMobile}
+                  onOpenMapLayers={isMobile ? () => {
+                    setDatasetSearch('');
+                    setVerificationDropdownOpen(false);
+                    setDropdownOpen(false);
+                    setDatasetDropdownOpen(true);
+                    setMobilePanelOpen(false);
+                  } : undefined}
                   neighbourhoodLabel={neighbourhoodLabel}
                   mapZoom={mapZoom}
                   selectedCity={selectedCity}
@@ -3027,10 +3075,11 @@ export default function App() {
                   onLocateMe={handleLocateMe}
                   locateBusy={locateBusy}
                   onShowIndia={() => handleCitySelect(CITIES[0])}
-                  onOpenActiveCitizens={() => {
+                  onOpenActiveCitizens={isMobile ? () => {
                     setNinjasScopeLabel('in this view');
-                    setNinjaDropdownOpen(true);
-                  }}
+                    setCommunityNearbyOpen(true);
+                  } : undefined}
+                  onSearchExplorePlace={isMobile ? searchExplorePlace : undefined}
                   activeCitizensTotal={activeNinjasTotal}
                   activeCitizensLoading={activeNinjasLoading}
                   citySummary={citySummary}
@@ -3047,10 +3096,18 @@ export default function App() {
                     setNinjasScopeLabel(
                       selectedWard.kind === 'assembly' ? 'in this constituency' : 'in this ward'
                     );
-                    setNinjaDropdownOpen(true);
+                    if (isMobile) {
+                      setCommunityNearbyOpen(true);
+                    } else {
+                      setNinjaDropdownOpen(true);
+                    }
                   }}
                   onOpenWardNukkad={(ward) => {
-                    const target = ward || selectedWard;
+                    const looksLikeWard =
+                      ward &&
+                      typeof ward === 'object' &&
+                      (ward.geometry || ward.centerLat != null || ward.props);
+                    const target = looksLikeWard ? ward : selectedWard;
                     const lat = target?.centerLat;
                     const lng = target?.centerLng;
                     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
@@ -3244,18 +3301,6 @@ export default function App() {
             )}
           </AnimatePresence>
 
-          {/* Where am I? — only after map tools reveal; skip while comparing (scorecard is primary) */}
-          {isMobile && mapToolsRevealed && !mobilePanelOpen && !datasetDropdownOpen && !isComparing && (
-            <div className="absolute top-14 left-3 z-[610] max-w-[calc(100%-5.5rem)]">
-              <NeighbourhoodChip label={neighbourhoodLabel} loading={neighbourhoodLoading} />
-            </div>
-          )}
-          {!isMobile && (
-            <div className="absolute top-6 right-6 z-[610]">
-              <NeighbourhoodChip label={neighbourhoodLabel} loading={neighbourhoodLoading} />
-            </div>
-          )}
-
           {/* Mobile compare half-sheet — map-areas mode only */}
           {isMobile && dualMapCompare && !mobilePanelOpen && (
             <CompareMobileSheet
@@ -3292,26 +3337,32 @@ export default function App() {
             </div>
           )}
 
-          {/* Places strip — opt-in on mobile (hidden by default) so the map stays clear */}
-          {isMobile && mapToolsRevealed && !mobilePanelOpen && !pickedPoint && !viewportStripHidden && !isComparing && (
-            <div className="fixed left-3 z-[2050] bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] max-w-[calc(100vw-5.5rem)]">
-              <ViewportPlacesStrip
-                totalAssets={mobileViewportMetrics.totalAssets}
-                totalChallenges={mobileViewportMetrics.totalChallenges}
-                neighbourhoodLabel={neighbourhoodLabel}
-                onOpen={() => openMobileTab('area')}
-                onDismiss={() => setViewportStripHidden(true)}
-              />
+          {/* Reopen Explore when the sheet is closed — ward focus → Open; city → Change */}
+          {isMobile && !isComparing && !mobilePanelOpen && !datasetDropdownOpen && !pickedPoint && (
+            <div className="fixed left-3 right-3 z-[2050] bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]">
+              <button
+                type="button"
+                onClick={() => {
+                  // Open keeps ward focus; Change only shows at city level (nothing to clear).
+                  setActiveTab('area');
+                  setMobilePanelOpen(true);
+                }}
+                className="w-full min-h-[48px] rounded-xl border border-[#DCD9D2] bg-white/95 backdrop-blur-md shadow-lg px-4 text-sm font-semibold text-[#16181D] flex items-center justify-between gap-3"
+              >
+                <span className="truncate">
+                  {selectedWard
+                    ? (selectedWard.kind === 'assembly'
+                      ? (selectedWard.props?.ac_name || 'Constituency')
+                      : wardDisplayName(selectedWard.props || {}))
+                    : (selectedCity?.name && selectedCity.name !== 'India'
+                      ? selectedCity.name
+                      : 'Explore')}
+                </span>
+                <span className="text-[#C2410C] text-xs font-bold uppercase tracking-wide shrink-0">
+                  {selectedWard ? 'Open' : 'Change'}
+                </span>
+              </button>
             </div>
-          )}
-          {isMobile && mapToolsRevealed && !mobilePanelOpen && viewportStripHidden && !pickedPoint && !isComparing && (
-            <button
-              type="button"
-              onClick={() => setViewportStripHidden(false)}
-              className="fixed left-3 z-[2050] bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] text-[10px] font-bold uppercase tracking-widest text-[#4B5059] bg-white/95 border border-[#DCD9D2] rounded-full px-3 py-1.5"
-            >
-              Show places
-            </button>
           )}
 
           {/* Data Health empty state: every selected value has zero datasets (e.g. nothing is verified yet) */}
@@ -3326,26 +3377,40 @@ export default function App() {
               </div>
             )}
 
-          {/* Zoom controls — deferred until map tools reveal; hide on mobile while layers open */}
+          {/* Locate + zoom — desktop map chrome; hide on mobile while layers open */}
           {mapToolsRevealed && !(isMobile && datasetDropdownOpen) && (
-            <div className={`absolute right-3 md:right-6 z-[600] flex flex-col rounded-2xl overflow-hidden border-[1.5px] border-[#16181D] bg-white shadow-md ${isMobile ? (isComparing && !mobilePanelOpen ? 'bottom-[calc(4rem+env(safe-area-inset-bottom,0px)+12.5rem)]' : 'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))]') : 'bottom-6'}`}>
-              <button
-                onClick={() => (isComparing && activeViewport === 'B' ? mapInstance2.current : mapInstance.current)?.zoomIn()}
-                title="Zoom in"
-                aria-label="Zoom in"
-                className="w-10 h-10 flex items-center justify-center text-[#33363C] hover:text-[#16181D] hover:bg-[#F1EFEA] transition-colors"
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-              <div className="h-px bg-[#DCD9D2]" />
-              <button
-                onClick={() => (isComparing && activeViewport === 'B' ? mapInstance2.current : mapInstance.current)?.zoomOut()}
-                title="Zoom out"
-                aria-label="Zoom out"
-                className="w-10 h-10 flex items-center justify-center text-[#33363C] hover:text-[#16181D] hover:bg-[#F1EFEA] transition-colors"
-              >
-                <Minus className="w-4 h-4" />
-              </button>
+            <div className={`absolute right-3 md:right-6 z-[600] flex flex-col gap-2 ${isMobile ? (isComparing && !mobilePanelOpen ? 'bottom-[calc(4rem+env(safe-area-inset-bottom,0px)+12.5rem)]' : 'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))]') : 'bottom-6'}`}>
+              {!isMobile && !isComparing && (
+                <button
+                  type="button"
+                  onClick={handleLocateMe}
+                  disabled={locateBusy}
+                  title="Use my location"
+                  aria-label="Use my location"
+                  className="w-10 h-10 rounded-2xl border-[1.5px] border-[#16181D] bg-white shadow-md flex items-center justify-center text-[#16181D] hover:bg-[#F1EFEA] transition-colors disabled:opacity-60"
+                >
+                  {locateBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Navigation className="w-4 h-4" />}
+                </button>
+              )}
+              <div className="flex flex-col rounded-2xl overflow-hidden border-[1.5px] border-[#16181D] bg-white shadow-md">
+                <button
+                  onClick={() => (isComparing && activeViewport === 'B' ? mapInstance2.current : mapInstance.current)?.zoomIn()}
+                  title="Zoom in"
+                  aria-label="Zoom in"
+                  className="w-10 h-10 flex items-center justify-center text-[#33363C] hover:text-[#16181D] hover:bg-[#F1EFEA] transition-colors"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+                <div className="h-px bg-[#DCD9D2]" />
+                <button
+                  onClick={() => (isComparing && activeViewport === 'B' ? mapInstance2.current : mapInstance.current)?.zoomOut()}
+                  title="Zoom out"
+                  aria-label="Zoom out"
+                  className="w-10 h-10 flex items-center justify-center text-[#33363C] hover:text-[#16181D] hover:bg-[#F1EFEA] transition-colors"
+                >
+                  <Minus className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           )}
 
@@ -3396,25 +3461,27 @@ export default function App() {
               )}
             </div>
 
-            {/* Dataset filter: categories → subcategories, built from the data */}
+            {/* Dataset filter — desktop floating pill; mobile opens from Explore sheet (“What to show”) */}
             <div className="relative" ref={datasetDropdownRef}>
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !datasetDropdownOpen;
-                  setDatasetDropdownOpen(next);
-                  setDatasetSearch('');
-                  if (next) { setVerificationDropdownOpen(false); setDropdownOpen(false); }
-                }}
-                className={`sd-map-pill-btn${datasetFilters.length > 0 || verificationFilters.length > 0 || datasetDropdownOpen ? ' is-on' : ''}`}
-              >
-                <Layers className="w-4 h-4" />
-                {(() => {
-                  const n = datasetFilters.length + verificationFilters.length;
-                  return n > 0 ? `Map layers (${n})` : 'Map layers';
-                })()}
-                <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${datasetDropdownOpen ? 'rotate-180' : ''}`} />
-              </button>
+              {!isMobile && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !datasetDropdownOpen;
+                    setDatasetDropdownOpen(next);
+                    setDatasetSearch('');
+                    if (next) { setVerificationDropdownOpen(false); setDropdownOpen(false); }
+                  }}
+                  className={`sd-map-pill-btn${datasetFilters.length > 0 || verificationFilters.length > 0 || datasetDropdownOpen ? ' is-on' : ''}`}
+                >
+                  <Layers className="w-4 h-4" />
+                  {(() => {
+                    const n = datasetFilters.length + verificationFilters.length;
+                    return n > 0 ? `Map layers (${n})` : 'Map layers';
+                  })()}
+                  <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${datasetDropdownOpen ? 'rotate-180' : ''}`} />
+                </button>
+              )}
 
               <AnimatePresence>
                 {datasetDropdownOpen && isMobile && (
@@ -3426,7 +3493,7 @@ export default function App() {
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.15 }}
-                    className="fixed inset-0 z-[690] bg-[#F6F5F2]/55"
+                    className="fixed inset-0 z-[2200] bg-[#16181D]/35"
                     onClick={() => setDatasetDropdownOpen(false)}
                   />
                 )}
@@ -3434,25 +3501,34 @@ export default function App() {
                   <motion.div
                     key="layers-panel"
                     role="dialog"
-                    aria-label="Map layers"
+                    aria-modal={isMobile ? true : undefined}
+                    aria-label="What to show on the map"
                     initial={isMobile ? { opacity: 0, y: 40 } : { opacity: 0, y: 10, scale: 0.95 }}
                     animate={isMobile ? { opacity: 1, y: 0 } : { opacity: 1, y: 0, scale: 1 }}
                     exit={isMobile ? { opacity: 0, y: 40 } : { opacity: 0, y: 10, scale: 0.95 }}
                     transition={{ duration: 0.18 }}
                     className={
                       isMobile
-                        ? 'fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] z-[700] max-h-[min(68dvh,560px)] bg-white border border-[#DCD9D2] border-b-0 rounded-t-3xl shadow-[0_-12px_40px_rgba(22,24,29,0.12)] overflow-hidden flex flex-col'
+                        ? 'fixed inset-x-0 bottom-0 z-[2300] max-h-[min(82dvh,720px)] pb-[env(safe-area-inset-bottom,0px)] bg-white border border-[#DCD9D2] border-b-0 rounded-t-3xl shadow-[0_-12px_40px_rgba(22,24,29,0.18)] overflow-hidden flex flex-col'
                         : 'absolute top-full mt-2 left-0 w-[min(340px,calc(100vw-1.5rem))] max-h-[min(70vh,640px)] bg-white border border-[#DCD9D2] rounded-xl shadow-2xl overflow-hidden z-[700] flex flex-col'
                     }
                   >
                     {isMobile && (
-                      <div className="relative flex items-center justify-center px-3 pt-3 pb-1 shrink-0">
-                        <div className="w-10 h-1 rounded-full bg-[#DCD9D2]" />
+                      <div className="relative flex items-center justify-between px-4 pt-3 pb-2 shrink-0 border-b border-[#E8E5DE]">
+                        <div className="absolute left-1/2 -translate-x-1/2 top-2 w-10 h-1 rounded-full bg-[#DCD9D2]" />
+                        <p className="text-sm font-bold text-[#16181D] pt-2">What to show on the map</p>
+                        <button
+                          type="button"
+                          onClick={() => setDatasetDropdownOpen(false)}
+                          className="min-h-[40px] px-3 rounded-lg text-sm font-bold text-[#C2410C] pt-2"
+                        >
+                          Done
+                        </button>
                       </div>
                     )}
-                    <div className="px-3 pt-3 pb-2">
-                      <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[#F1EFEA] border border-[#DCD9D2]">
-                        <Search className="w-3.5 h-3.5 text-[#4B5059] shrink-0" />
+                    <div className="px-3 pt-3 pb-2 shrink-0">
+                      <div className="flex items-center gap-2 px-3 py-2.5 rounded-lg bg-[#F1EFEA] border border-[#DCD9D2]">
+                        <Search className="w-4 h-4 text-[#4B5059] shrink-0" />
                         <input
                           autoFocus={!isMobile}
                           type="search"
@@ -3461,25 +3537,34 @@ export default function App() {
                           value={datasetSearch}
                           onChange={e => setDatasetSearch(e.target.value)}
                           placeholder="Search categories..."
-                          className="w-full bg-transparent text-sm text-[#16181D] placeholder-[#4B5059] outline-none"
+                          className="w-full bg-transparent text-[16px] md:text-sm text-[#16181D] placeholder-[#4B5059] outline-none"
                         />
                         {datasetSearch && (
                           <button type="button" onClick={() => setDatasetSearch('')}>
-                            <X className="w-3 h-3 text-[#4B5059] hover:text-[#33363C]" />
+                            <X className="w-3.5 h-3.5 text-[#4B5059] hover:text-[#33363C]" />
                           </button>
                         )}
                       </div>
+                      {!isMobile && (
+                        <p className="text-[11px] text-[#4B5059] leading-snug mt-2 px-0.5">
+                          Choose what appears on the map. A simple neighbourhood set is on by default.
+                        </p>
+                      )}
                     </div>
 
-                    <div className="px-3 pt-1 pb-1">
-                      <p className="text-[11px] text-[#4B5059] leading-snug">Choose what appears on the map. A simple neighbourhood set is on by default.</p>
-                    </div>
-                    <div className="px-3 py-1.5 flex items-center justify-between">
-                      <span className="text-[9px] font-black text-[#4B5059] uppercase tracking-widest">What to show</span>
-                      <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest">{hasViewportCounts ? 'In view' : 'Points'}</span>
-                    </div>
+                    {!isMobile && (
+                      <div className="px-3 py-1.5 flex items-center justify-between shrink-0">
+                        <span className="text-[9px] font-black text-[#4B5059] uppercase tracking-widest">What to show</span>
+                        <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest">{hasViewportCounts ? 'In view' : 'Points'}</span>
+                      </div>
+                    )}
 
-                    <div className="flex-1 min-h-0 overflow-y-auto pb-1 overscroll-contain [&::-webkit-scrollbar]:hidden">
+                    <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch]">
+                      {isMobile && (
+                        <p className="px-4 pb-2 text-[13px] text-[#4B5059] leading-snug">
+                          Choose what appears on the map. Tap a row to turn it on or off.
+                        </p>
+                      )}
                       {filterTree.categories
                         .filter(cat => {
                           const q = datasetSearch.trim().toLowerCase();
@@ -3499,26 +3584,28 @@ export default function App() {
                           const subs = cat.subcategories.filter(s => !q || cat.name.toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || labelForName(s.name).toLowerCase().includes(q));
                           return (
                             <div key={cat.name}>
-                              <div className={`flex items-center gap-2 px-3 py-2 transition-colors ${selection !== 'none' ? 'bg-[#F1EFEA]' : 'hover:bg-[#F6F5F2]'}`}>
+                              <div className={`flex items-center gap-3 px-4 py-3 transition-colors ${selection !== 'none' ? 'bg-[#F1EFEA]' : 'hover:bg-[#F6F5F2]'}`}>
                                 <button
+                                  type="button"
                                   onClick={() => toggleDatasetCategory(cat)}
                                   title={selection === 'none' ? `Show all of ${catLabel}` : `Remove ${catLabel}`}
-                                  className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${selection === 'none' ? 'border-[#9C978D]' : 'bg-emerald-500 border-emerald-500'
+                                  className={`${isMobile ? 'w-6 h-6' : 'w-4 h-4'} rounded border flex items-center justify-center shrink-0 ${selection === 'none' ? 'border-[#9C978D]' : 'bg-emerald-500 border-emerald-500'
                                     }`}
                                 >
-                                  {selection === 'all' && <Check className="w-3 h-3 text-white" />}
-                                  {selection === 'some' && <Minus className="w-3 h-3 text-white" />}
+                                  {selection === 'all' && <Check className={`${isMobile ? 'w-4 h-4' : 'w-3 h-3'} text-white`} />}
+                                  {selection === 'some' && <Minus className={`${isMobile ? 'w-4 h-4' : 'w-3 h-3'} text-white`} />}
                                 </button>
                                 <button
+                                  type="button"
                                   onClick={() => toggleCategoryExpanded(cat.name)}
-                                  className="flex-1 flex items-center gap-2 min-w-0 text-left"
+                                  className="flex-1 flex items-center gap-2 min-w-0 text-left min-h-[44px]"
                                 >
-                                  <span style={{ color }}><CatIcon className="w-3.5 h-3.5 shrink-0" /></span>
-                                  <span className={`truncate text-xs font-semibold ${catCount === 0 ? 'text-[#4B5059]' : 'text-[#16181D]'}`}>{catLabel}</span>
-                                  <span className="ml-auto text-[10px] font-mono text-[#4B5059]" title={`${catInView} in view · ${cat.count} total`}>
+                                  <span style={{ color }}><CatIcon className={`${isMobile ? 'w-5 h-5' : 'w-3.5 h-3.5'} shrink-0`} /></span>
+                                  <span className={`truncate ${isMobile ? 'text-sm' : 'text-xs'} font-semibold ${catCount === 0 ? 'text-[#4B5059]' : 'text-[#16181D]'}`}>{catLabel}</span>
+                                  <span className="ml-auto text-[11px] font-mono text-[#4B5059]" title={`${catInView} in view · ${cat.count} total`}>
                                     {catCount.toLocaleString()}
                                   </span>
-                                  <ChevronRight className={`w-3.5 h-3.5 text-[#4B5059] shrink-0 transition-transform ${isExpanded ? 'rotate-90' : ''}`} />
+                                  <ChevronRight className={`w-4 h-4 text-[#4B5059] shrink-0 transition-transform ${isExpanded ? 'rotate-90' : ''}`} />
                                 </button>
                               </div>
                               {isExpanded && subs.map(sub => {
@@ -3531,15 +3618,16 @@ export default function App() {
                                 return (
                                   <button
                                     key={sub.name}
+                                    type="button"
                                     onClick={() => toggleDatasetSubcategory(cat, sub.name)}
-                                    className={`w-full flex items-center gap-2 pl-9 pr-3 py-1.5 text-left transition-colors ${isSelected ? 'bg-[#F1EFEA]' : 'hover:bg-[#F6F5F2]'}`}
+                                    className={`w-full flex items-center gap-3 ${isMobile ? 'pl-12 pr-4 py-3 min-h-[48px]' : 'pl-9 pr-3 py-1.5'} text-left transition-colors ${isSelected ? 'bg-[#F1EFEA]' : 'hover:bg-[#F6F5F2]'}`}
                                   >
-                                    <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${isSelected ? 'bg-emerald-500 border-emerald-500' : 'border-[#9C978D]'}`}>
-                                      {isSelected && <Check className="w-2.5 h-2.5 text-white" />}
+                                    <span className={`${isMobile ? 'w-5 h-5' : 'w-3.5 h-3.5'} rounded border flex items-center justify-center shrink-0 ${isSelected ? 'bg-emerald-500 border-emerald-500' : 'border-[#9C978D]'}`}>
+                                      {isSelected && <Check className={`${isMobile ? 'w-3.5 h-3.5' : 'w-2.5 h-2.5'} text-white`} />}
                                     </span>
-                                    {SubIcon && <span style={{ color: subColor }}><SubIcon className="w-3.5 h-3.5 shrink-0" /></span>}
-                                    <span className={`truncate text-xs ${subCount === 0 ? 'text-[#4B5059]' : 'text-[#33363C]'}`}>{subLabel}</span>
-                                    <span className="ml-auto text-[10px] font-mono text-[#4B5059]" title={`${subInView} in view · ${sub.count} total`}>
+                                    {SubIcon && <span style={{ color: subColor }}><SubIcon className={`${isMobile ? 'w-4 h-4' : 'w-3.5 h-3.5'} shrink-0`} /></span>}
+                                    <span className={`truncate ${isMobile ? 'text-sm' : 'text-xs'} ${subCount === 0 ? 'text-[#4B5059]' : 'text-[#33363C]'}`}>{subLabel}</span>
+                                    <span className="ml-auto text-[11px] font-mono text-[#4B5059]" title={`${subInView} in view · ${sub.count} total`}>
                                       {subCount.toLocaleString()}
                                     </span>
                                   </button>
@@ -3551,59 +3639,56 @@ export default function App() {
                       {filterTree.categories.length === 0 && (
                         <p className="px-4 py-3 text-xs text-[#4B5059] italic">No datasets on the map yet</p>
                       )}
-                    </div>
 
-                    <div className="border-t border-[#DCD9D2] px-3 py-3">
-                      <span className="text-[9px] font-black text-[#4B5059] uppercase tracking-widest">Geography</span>
-                      <p className="text-[11px] text-[#4B5059] mt-1.5 leading-snug">
-                        Boundaries: Off, Wards (in a city), or Assembly. City outlines stay for orientation.
-                      </p>
-                      <p className="text-[11px] text-[#9C978D] mt-2 leading-snug">
-                        Corporation zones — Coming soon
-                      </p>
-                    </div>
-
-                    {verificationOptions.length > 0 && (
-                      <div className="border-t border-[#DCD9D2] px-3 py-3">
-                        <div className="flex items-center justify-between mb-2">
-                          <span className="text-[9px] font-black text-[#4B5059] uppercase tracking-widest">{VERIFICATION_FILTER.title}</span>
-                          {verificationFilters.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => setVerificationFilters([])}
-                              className="text-[10px] text-[#4B5059] hover:text-[#16181D]"
-                            >
-                              Clear
-                            </button>
-                          )}
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          {verificationOptions.map(opt => {
-                            const meta = VERIFICATION_FILTER.values[opt.name] || { label: opt.name, color: '#71717a' };
-                            const checked = verificationFilters.includes(opt.name);
-                            return (
-                              <button
-                                key={opt.name}
-                                type="button"
-                                onClick={() => setVerificationFilters(prev =>
-                                  checked ? prev.filter(n => n !== opt.name) : [...prev, opt.name]
-                                )}
-                                className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left ${checked ? 'bg-[#F1EFEA]' : 'hover:bg-[#F6F5F2]'}`}
-                              >
-                                <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${checked ? 'bg-emerald-500 border-emerald-500' : 'border-[#9C978D]'}`}>
-                                  {checked && <Check className="w-2.5 h-2.5 text-white" />}
-                                </span>
-                                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: meta.color }} />
-                                <span className="text-xs text-[#33363C] flex-1 truncate">{meta.label}</span>
-                                <span className="text-[10px] font-mono text-[#4B5059]">{opt.count.toLocaleString()}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
+                      <div className="border-t border-[#DCD9D2] px-4 py-3">
+                        <span className="text-[9px] font-black text-[#4B5059] uppercase tracking-widest">Geography</span>
+                        <p className="text-[12px] text-[#4B5059] mt-1.5 leading-snug">
+                          Use Boundaries on the map: Off, Wards, or Assembly. City outlines stay for orientation.
+                        </p>
                       </div>
-                    )}
 
-                    <div className="px-4 py-2.5 border-t border-[#DCD9D2] flex items-center justify-between gap-2">
+                      {verificationOptions.length > 0 && (
+                        <div className="border-t border-[#DCD9D2] px-4 py-3">
+                          <div className="flex items-center justify-between mb-2">
+                            <span className="text-[9px] font-black text-[#4B5059] uppercase tracking-widest">{VERIFICATION_FILTER.title}</span>
+                            {verificationFilters.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setVerificationFilters([])}
+                                className="text-[11px] font-semibold text-[#4B5059] hover:text-[#16181D] min-h-[36px] px-1"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            {verificationOptions.map(opt => {
+                              const meta = VERIFICATION_FILTER.values[opt.name] || { label: opt.name, color: '#71717a' };
+                              const checked = verificationFilters.includes(opt.name);
+                              return (
+                                <button
+                                  key={opt.name}
+                                  type="button"
+                                  onClick={() => setVerificationFilters(prev =>
+                                    checked ? prev.filter(n => n !== opt.name) : [...prev, opt.name]
+                                  )}
+                                  className={`w-full flex items-center gap-3 px-2 py-2.5 rounded-lg text-left min-h-[44px] ${checked ? 'bg-[#F1EFEA]' : 'hover:bg-[#F6F5F2]'}`}
+                                >
+                                  <span className={`${isMobile ? 'w-5 h-5' : 'w-3.5 h-3.5'} rounded border flex items-center justify-center shrink-0 ${checked ? 'bg-emerald-500 border-emerald-500' : 'border-[#9C978D]'}`}>
+                                    {checked && <Check className={`${isMobile ? 'w-3.5 h-3.5' : 'w-2.5 h-2.5'} text-white`} />}
+                                  </span>
+                                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: meta.color }} />
+                                  <span className="text-sm text-[#33363C] flex-1 truncate">{meta.label}</span>
+                                  <span className="text-[11px] font-mono text-[#4B5059]">{opt.count.toLocaleString()}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="px-4 py-3 border-t border-[#DCD9D2] flex items-center justify-between gap-2 shrink-0 bg-white pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]">
                       <div className="flex items-center gap-3 min-w-0">
                         <button
                           type="button"
@@ -3612,14 +3697,14 @@ export default function App() {
                             setDatasetFilters(buildCitizenDefaultFilters(filterTree.categories));
                             setVerificationFilters([]);
                           }}
-                          className="text-xs text-emerald-400/90 hover:text-emerald-300 font-medium"
+                          className="min-h-[44px] text-sm text-emerald-700 hover:text-emerald-800 font-semibold"
                         >
                           Recommended
                         </button>
                         <button
                           type="button"
                           onClick={() => { setDatasetFilters([]); setVerificationFilters([]); }}
-                          className="text-xs text-[#4B5059] hover:text-[#16181D] transition-colors font-medium"
+                          className="min-h-[44px] text-sm text-[#4B5059] hover:text-[#16181D] transition-colors font-semibold"
                         >
                           Show all
                         </button>
@@ -3627,7 +3712,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setDatasetDropdownOpen(false)}
-                        className="shrink-0 min-h-[36px] px-3 rounded-lg bg-[#16181D] text-white text-xs font-bold hover:bg-[#2a2d33] transition-colors"
+                        className="shrink-0 min-h-[44px] px-5 rounded-xl bg-[#16181D] text-white text-sm font-bold hover:bg-[#2a2d33] transition-colors"
                       >
                         Done
                       </button>
@@ -3676,9 +3761,12 @@ export default function App() {
                     return;
                   }
                   if (id === 'map') {
-                    if (isComparing) exitCompare();
+                    if (isComparing) {
+                      exitCompare();
+                      return;
+                    }
                     setActiveTab('area');
-                    setMobilePanelOpen(false);
+                    setMobilePanelOpen((open) => !open);
                     return;
                   }
                   if (id === 'compare') {

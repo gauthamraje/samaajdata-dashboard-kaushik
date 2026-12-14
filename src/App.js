@@ -2703,14 +2703,39 @@ export default function App() {
             >
               Home
             </a>
-            <span className="sd-nav-current !bg-[#16181D] !text-white">Explore map</span>
-            <button
-              type="button"
-              className="sd-nav-link"
-              onClick={() => startCompare('wards')}
-            >
-              Compare
-            </button>
+            {isComparing ? (
+              <button
+                type="button"
+                className="sd-nav-link"
+                onClick={() => {
+                  setIsComparing(false);
+                  try {
+                    const url = new URL(window.location.href);
+                    if (url.searchParams.has('compare')) {
+                      url.searchParams.delete('compare');
+                      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+                    }
+                  } catch {
+                    /* ignore */
+                  }
+                }}
+              >
+                Explore map
+              </button>
+            ) : (
+              <span className="sd-nav-current !bg-[#16181D] !text-white">Explore map</span>
+            )}
+            {isComparing ? (
+              <span className="sd-nav-current !bg-[#16181D] !text-white">Compare</span>
+            ) : (
+              <button
+                type="button"
+                className="sd-nav-link"
+                onClick={() => startCompare('wards')}
+              >
+                Compare
+              </button>
+            )}
             <a
               href="/data"
               className="sd-nav-link"

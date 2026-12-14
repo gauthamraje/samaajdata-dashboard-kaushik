@@ -140,6 +140,24 @@ input:focus::placeholder {
   margin-right: 0;
   color: var(--ink);
   text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  line-height: 0;
+}
+
+.sd-brand-logo {
+  display: block;
+  height: 28px;
+  width: auto;
+  max-width: 148px;
+}
+
+@media (min-width: 1000px) {
+  .sd-brand-logo {
+    height: 32px;
+    max-width: 168px;
+  }
 }
 
 .sd-nav-desktop {
@@ -515,6 +533,45 @@ input:focus::placeholder {
 .sd-foot p {
   margin: 0;
   max-width: 48rem;
+}
+
+.sd-foot-contact {
+  margin-top: 10px !important;
+}
+
+.sd-foot-contact a {
+  color: var(--act);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sd-purpose p {
+  max-width: 60ch;
+  margin: 0 0 12px;
+}
+
+.sd-purpose .sd-muted {
+  margin-bottom: 0;
+}
+
+.sd-builder-block {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.sd-builder-block:first-of-type {
+  margin-top: 4px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.sd-builder-block h3 {
+  margin: 0 0 8px;
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--ink);
 }
 
 .sd-tabs {
@@ -893,6 +950,57 @@ input:focus::placeholder {
 .sd-stories-count {
   margin: 14px 0 0;
   font-size: 0.9375rem;
+}
+
+.sd-stories-only-one {
+  margin: 0 0 8px;
+}
+
+.sd-story-featured {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.sd-story-featured:hover {
+  border-color: #9c978d;
+}
+
+.sd-story-featured-img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 320px;
+  object-fit: cover;
+  background: var(--soft);
+}
+
+.sd-story-featured-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 18px 18px;
+}
+
+.sd-story-featured-title {
+  font-weight: 800;
+  font-size: 1.25rem;
+  line-height: 1.25;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+
+@media (min-width: 800px) {
+  .sd-story-featured-title {
+    font-size: 1.45rem;
+  }
+  .sd-story-featured-copy {
+    padding: 20px 22px 22px;
+  }
 }
 
 .sd-story-list {

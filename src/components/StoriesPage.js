@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import BrandMark from './BrandMark';
 
 const TOPICS = [
   { id: 'all', label: 'All' },
@@ -11,6 +12,9 @@ const TOPICS = [
   { id: 'schemes', label: 'Schemes' },
   { id: 'village', label: 'Village' },
 ];
+
+/** Always visible chips; the rest sit behind “More” on small screens. */
+const PRIMARY_TOPIC_IDS = ['all', 'streets', 'water', 'health', 'rain', 'village'];
 
 /** Curated citizen stories — open on Terraso.
  * Covers live in public/story-covers/ (not /stories — that path is the page route).
@@ -90,22 +94,43 @@ const STORIES = [
   },
 ];
 
+const topicLabel = (id) => TOPICS.find((t) => t.id === id)?.label || id;
+
 /**
  * Stories of impact — citizen write-ups that open on Terraso.
  * Same calm Home/Data chrome; plain language only.
  */
 export default function StoriesPage({ onHome, onExplore, onCompare, onData }) {
   const [topic, setTopic] = useState('all');
+  const [moreTopics, setMoreTopics] = useState(false);
+  const [wideChips, setWideChips] = useState(false);
 
   useEffect(() => {
     document.body.classList.add('landing-active');
     return () => document.body.classList.remove('landing-active');
   }, []);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const mq = window.matchMedia('(min-width: 800px)');
+    const sync = () => setWideChips(mq.matches);
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
+  }, []);
+
   const list = useMemo(
     () => (topic === 'all' ? STORIES : STORIES.filter((s) => s.topic === topic)),
     [topic]
   );
+
+  const featured = list[0] || null;
+  const rest = list.slice(1);
+
+  const primaryTopics = TOPICS.filter((t) => PRIMARY_TOPIC_IDS.includes(t.id));
+  const extraTopics = TOPICS.filter((t) => !PRIMARY_TOPIC_IDS.includes(t.id));
+  const topicInExtra = extraTopics.some((t) => t.id === topic);
+  const showExtra = wideChips || moreTopics || topicInExtra;
 
   const goHome = (e) => {
     e?.preventDefault?.();
@@ -117,9 +142,7 @@ export default function StoriesPage({ onHome, onExplore, onCompare, onData }) {
       <a className="sd-skip" href="#sd-content">Skip to content</a>
 
       <header className="sd-top">
-        <a className="sd-brand" href="/" onClick={goHome}>
-          SamaajData
-        </a>
+        <BrandMark onClick={goHome} />
         <nav className="sd-nav-desktop" aria-label="Main">
           <button type="button" className="sd-nav-link" onClick={goHome}>Home</button>
           <button type="button" className="sd-nav-link" onClick={() => onExplore?.()}>Explore map</button>
@@ -139,7 +162,7 @@ export default function StoriesPage({ onHome, onExplore, onCompare, onData }) {
 
         <section className="sd-sec" aria-label="Filter by topic">
           <div className="sd-topic-chips" role="list">
-            {TOPICS.map((t) => (
+            {primaryTopics.map((t) => (
               <button
                 key={t.id}
                 type="button"
@@ -151,19 +174,79 @@ export default function StoriesPage({ onHome, onExplore, onCompare, onData }) {
                 {t.label}
               </button>
             ))}
+            {showExtra
+              ? extraTopics.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="listitem"
+                    className={`sd-topic-chip${topic === t.id ? ' is-on' : ''}`}
+                    onClick={() => setTopic(t.id)}
+                    aria-pressed={topic === t.id}
+                  >
+                    {t.label}
+                  </button>
+                ))
+              : (
+                <button
+                  type="button"
+                  className="sd-topic-chip sd-topic-more"
+                  onClick={() => setMoreTopics(true)}
+                  aria-expanded={false}
+                >
+                  More
+                </button>
+              )}
           </div>
           <p className="sd-muted sd-stories-count" role="status">
             {list.length === 1 ? '1 story' : `${list.length} stories`}
           </p>
         </section>
 
+        {featured ? (
+          <section className="sd-sec" aria-labelledby="sd-stories-featured">
+            <h2 id="sd-stories-featured" className="sd-vh">Featured story</h2>
+            <a
+              className="sd-story-featured"
+              href={featured.url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {featured.image ? (
+                <img
+                  className="sd-story-featured-img"
+                  src={featured.image}
+                  alt=""
+                  loading="eager"
+                  width={720}
+                  height={405}
+                />
+              ) : null}
+              <span className="sd-story-featured-copy">
+                <span className="sd-story-meta">
+                  {topicLabel(featured.topic)}
+                  {' · '}
+                  {featured.place}
+                </span>
+                <span className="sd-story-featured-title">{featured.title}</span>
+                <span className="sd-story-sum">{featured.summary}</span>
+                <span className="sd-story-go">Read the story</span>
+              </span>
+            </a>
+          </section>
+        ) : null}
+
         <section className="sd-sec" aria-labelledby="sd-stories-list-title">
-          <h2 id="sd-stories-list-title" className="sd-vh">Story list</h2>
+          <h2 id="sd-stories-list-title" className={rest.length ? undefined : 'sd-vh'}>
+            {rest.length ? 'More stories' : 'Story list'}
+          </h2>
           {list.length === 0 ? (
             <p className="sd-muted">No story matches. Try another topic.</p>
+          ) : rest.length === 0 ? (
+            <p className="sd-muted sd-stories-only-one">That is the only story in this topic.</p>
           ) : (
             <ul className="sd-story-list">
-              {list.map((s) => (
+              {rest.map((s) => (
                 <li key={s.id}>
                   <a
                     className="sd-story-row"
@@ -183,7 +266,7 @@ export default function StoriesPage({ onHome, onExplore, onCompare, onData }) {
                     ) : null}
                     <span className="sd-story-copy">
                       <span className="sd-story-meta">
-                        {TOPICS.find((t) => t.id === s.topic)?.label || s.topic}
+                        {topicLabel(s.topic)}
                         {' · '}
                         {s.place}
                       </span>

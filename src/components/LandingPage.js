@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import API_BASE from '../config';
+import BrandMark from './BrandMark';
 
 /** Cities for “Try:” — live map deep-links (same coords as map app). */
 const TRY_CITIES = [
@@ -172,9 +173,7 @@ export default function LandingPage({ onExplore, onCompare, onOpenMap, onData, o
       <a className="sd-skip" href="#sd-content">Skip to content</a>
 
       <header className="sd-top">
-        <a className="sd-brand" href="/" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
-          SamaajData
-        </a>
+        <BrandMark onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} />
         <nav className="sd-nav-desktop" aria-label="Main">
           <span className="sd-nav-current">Home</span>
           <button type="button" className="sd-nav-link" onClick={() => openMap()}>Explore map</button>
@@ -276,6 +275,19 @@ export default function LandingPage({ onExplore, onCompare, onOpenMap, onData, o
           </p>
         </section>
 
+        <section className="sd-sec sd-purpose" aria-labelledby="sd-purpose">
+          <h2 id="sd-purpose">Why SamaajData exists</h2>
+          <p>
+            SamaajData is for citizens who choose to act. When you want to fix a pothole, map a dump,
+            or understand flooding near you, you need more than intent — you need data, community,
+            and solutions, so civic action can start anywhere, by anyone.
+          </p>
+          <p className="sd-muted">
+            An initiative of Reap Benefit, grown from the Solve Ninja movement of young citizens
+            mapping and improving neighbourhoods across India.
+          </p>
+        </section>
+
         <section className="sd-sec" aria-labelledby="sd-ways">
           <h2 id="sd-ways">What you can do here</h2>
           <div className="sd-ways">
@@ -306,6 +318,10 @@ export default function LandingPage({ onExplore, onCompare, onOpenMap, onData, o
           <p>
             SamaajData: data for active citizens. Street checks by Reap Benefit and partners, next to
             government records.
+          </p>
+          <p className="sd-foot-contact">
+            Contact:{' '}
+            <a href="mailto:hello@samaajdata.org">hello@samaajdata.org</a>
           </p>
         </footer>
       </main>

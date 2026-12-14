@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import API_BASE, { MCP_URL, claudeAskUrl } from '../config';
 import { GEO_BASE } from '../geo/boundaries';
+import BrandMark from './BrandMark';
 
 /** Cities we highlight on Data — same set as Home “Try” */
 const DATA_CITIES = [
@@ -202,9 +203,7 @@ export default function DataPage({ onHome, onExplore, onCompare, onOpenMap, onSt
       <a className="sd-skip" href="#sd-content">Skip to content</a>
 
       <header className="sd-top">
-        <a className="sd-brand" href="/" onClick={goHome}>
-          SamaajData
-        </a>
+        <BrandMark onClick={goHome} />
         <nav className="sd-nav-desktop" aria-label="Main">
           <button type="button" className="sd-nav-link" onClick={goHome}>Home</button>
           <button type="button" className="sd-nav-link" onClick={() => onExplore?.()}>Explore map</button>
@@ -300,50 +299,57 @@ export default function DataPage({ onHome, onExplore, onCompare, onOpenMap, onSt
           </ul>
         </section>
 
-        <section className="sd-sec" aria-labelledby="sd-data-claude">
-          <h2 id="sd-data-claude">Ask questions with Claude</h2>
-          <p>
-            SamaajData has its own connector for Claude, so you can ask about its data in plain words.
-            You need a Claude account.
+        <section className="sd-sec sd-builder" aria-labelledby="sd-data-builder">
+          <h2 id="sd-data-builder">Ask with AI, or build with it</h2>
+          <p className="sd-muted" style={{ marginBottom: 18 }}>
+            For people who want to ask in plain words, or wire the same data into their own tools.
           </p>
-          <ol className="sd-nlist">
-            <li>In Claude, open Settings, then Connectors, and choose “Add custom connector”.</li>
-            <li>
-              <span>Name it SamaajData and paste this address:</span>
-              <div className="sd-copyrow">
-                <code ref={mcpRef} className="sd-code">{MCP_URL}</code>
-                <CopyAddressButton text={MCP_URL} selectRef={mcpRef} />
-              </div>
-            </li>
-            <li>Start a new chat, check that SamaajData is turned on, and ask.</li>
-          </ol>
 
-          <p className="sd-try-ask"><b>Try asking:</b></p>
-          <ul className="sd-asks">
-            {ASK_EXAMPLES.map((q) => (
-              <li key={q}>
-                <a href={claudeAskUrl(q)} target="_blank" rel="noopener noreferrer">
-                  “{q}”
-                </a>
+          <div className="sd-builder-block">
+            <h3 id="sd-data-claude">Ask questions with Claude</h3>
+            <p>
+              SamaajData has its own connector for Claude, so you can ask about its data in plain words.
+              You need a Claude account.
+            </p>
+            <ol className="sd-nlist">
+              <li>In Claude, open Settings, then Connectors, and choose “Add custom connector”.</li>
+              <li>
+                <span>Name it SamaajData and paste this address:</span>
+                <div className="sd-copyrow">
+                  <code ref={mcpRef} className="sd-code">{MCP_URL}</code>
+                  <CopyAddressButton text={MCP_URL} selectRef={mcpRef} />
+                </div>
               </li>
-            ))}
-          </ul>
-          <p className="sd-small">
-            Claude can make mistakes. Check the answer against the numbers on the map.
-          </p>
-        </section>
+              <li>Start a new chat, check that SamaajData is turned on, and ask.</li>
+            </ol>
 
-        <section className="sd-sec" aria-labelledby="sd-data-build">
-          <h2 id="sd-data-build">For people who build with this data</h2>
-          <p>The map uses an open API. These are the addresses it calls:</p>
-          <ul className="sd-code-list">
-            {OPEN_API_PATHS.map((path) => (
-              <li key={path}><code>{path}</code></li>
-            ))}
-          </ul>
-          <p className="sd-small">
-            Please do not call the API in a fast loop. Ask the SamaajData team before heavy use.
-          </p>
+            <p className="sd-try-ask"><b>Try asking:</b></p>
+            <ul className="sd-asks">
+              {ASK_EXAMPLES.map((q) => (
+                <li key={q}>
+                  <a href={claudeAskUrl(q)} target="_blank" rel="noopener noreferrer">
+                    “{q}”
+                  </a>
+                </li>
+              ))}
+            </ul>
+            <p className="sd-small">
+              Claude can make mistakes. Check the answer against the numbers on the map.
+            </p>
+          </div>
+
+          <div className="sd-builder-block">
+            <h3 id="sd-data-build">Open API</h3>
+            <p>The map uses an open API. These are the addresses it calls:</p>
+            <ul className="sd-code-list">
+              {OPEN_API_PATHS.map((path) => (
+                <li key={path}><code>{path}</code></li>
+              ))}
+            </ul>
+            <p className="sd-small">
+              Please do not call the API in a fast loop. Ask the SamaajData team before heavy use.
+            </p>
+          </div>
         </section>
 
         <footer className="sd-foot">

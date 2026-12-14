@@ -30,7 +30,7 @@ function subCount(categories, catName, subName) {
 /**
  * Home front door — layout/copy aligned with samaajdata.s1d.me; live filters API.
  */
-export default function LandingPage({ onExplore, onCompare, onOpenMap }) {
+export default function LandingPage({ onExplore, onCompare, onOpenMap, onData, onStories }) {
   const openMap = onOpenMap || ((opts) => onExplore?.(opts));
 
   const [stats, setStats] = useState({
@@ -132,12 +132,36 @@ export default function LandingPage({ onExplore, onCompare, onOpenMap }) {
     },
     {
       key: 'compare',
-      title: 'Compare areas',
-      text: 'Put two areas side by side with the same numbers.',
+      title: 'Compare wards',
+      text: 'Put two wards side by side with the same numbers.',
       onClick: () => onCompare?.(),
       icon: (
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
           <path d="M5 20V10M12 20V4M19 20v-7" />
+        </svg>
+      ),
+    },
+    {
+      key: 'data',
+      title: 'Use the data',
+      text: 'See what is on SamaajData, ask in plain words, or build with it.',
+      onClick: () => onData?.(),
+      icon: (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+          <path d="M4 5h16v14H4z" />
+          <path d="M8 9h8M8 13h6" />
+        </svg>
+      ),
+    },
+    {
+      key: 'stories',
+      title: 'Stories of impact',
+      text: 'Read how citizens fixed problems where they live.',
+      onClick: () => onStories?.(),
+      icon: (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+          <path d="M5 4h14v16H5z" />
+          <path d="M8 8h8M8 12h8M8 16h5" />
         </svg>
       ),
     },
@@ -154,7 +178,9 @@ export default function LandingPage({ onExplore, onCompare, onOpenMap }) {
         <nav className="sd-nav-desktop" aria-label="Main">
           <span className="sd-nav-current">Home</span>
           <button type="button" className="sd-nav-link" onClick={() => openMap()}>Explore map</button>
-          <button type="button" className="sd-nav-link" onClick={() => onCompare?.()}>Compare areas</button>
+          <button type="button" className="sd-nav-link" onClick={() => onCompare?.()}>Compare wards</button>
+          <button type="button" className="sd-nav-link" onClick={() => onData?.()}>Use the data</button>
+          <button type="button" className="sd-nav-link" onClick={() => onStories?.()}>Stories</button>
         </nav>
       </header>
 
@@ -284,7 +310,7 @@ export default function LandingPage({ onExplore, onCompare, onOpenMap }) {
         </footer>
       </main>
 
-      <nav className="sd-tabs" aria-label="Main mobile">
+      <nav className="sd-tabs sd-tabs-5" aria-label="Main mobile">
         <span className="sd-tab" aria-current="page">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
             <path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />
@@ -303,6 +329,20 @@ export default function LandingPage({ onExplore, onCompare, onOpenMap }) {
             <path d="M5 20V10M12 20V4M19 20v-7" />
           </svg>
           <span>Compare</span>
+        </button>
+        <button type="button" className="sd-tab" onClick={() => onData?.()}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+            <path d="M4 5h16v14H4z" />
+            <path d="M8 9h8M8 13h6" />
+          </svg>
+          <span>Data</span>
+        </button>
+        <button type="button" className="sd-tab" onClick={() => onStories?.()}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+            <path d="M5 4h14v16H5z" />
+            <path d="M8 8h8M8 12h8M8 16h5" />
+          </svg>
+          <span>Stories</span>
         </button>
       </nav>
     </div>

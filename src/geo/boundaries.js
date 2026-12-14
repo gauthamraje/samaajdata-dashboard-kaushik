@@ -5,17 +5,26 @@
 
 export const GEO_BASE = `${process.env.PUBLIC_URL || ''}/geo/nukkad-geography`;
 
-/** Full India framing when Explore opens without ?lat=&lng= */
+/** Full India framing when Explore opens without ?lat=&lng= (matches citizen screenshot). */
 export const INDIA_VIEW = {
-  center: [80.5, 22.8],
-  zoom: 3.45,
+  center: [81.8, 22.0],
+  zoom: 4.55,
 };
 
 /** Prefer fitBounds on load so mainland + NE + islands sit in frame. */
 export const INDIA_FIT_BOUNDS = [
-  [68.0, 6.5],
-  [97.5, 35.8],
+  [69.2, 7.8],
+  [96.2, 34.6],
 ];
+
+/**
+ * Padding for India fitBounds inside the map pane.
+ * Keep modest so India fills the visible map (panel already shrinks the pane).
+ */
+export const INDIA_FIT_PADDING = 20;
+
+/** Cap so fitBounds can’t zoom out into empty ocean. */
+export const INDIA_FIT_MAX_ZOOM = 4.85;
 
 /** Ward / AC detail layers at city-ish zoom */
 export const WARD_MIN_ZOOM = 9;
@@ -123,16 +132,25 @@ export function loadCityOutlines() {
 /**
  * Lon/lat bbox for fitBounds: [[west,south],[east,north]] or null.
  */
-export async function getCityFitBounds(cityId) {
+export async function getCityBbox(cityId) {
   if (!cityId) return null;
-  if (cityBoundsById.has(cityId)) {
-    const b = cityBoundsById.get(cityId);
-    return [[b.west, b.south], [b.east, b.north]];
-  }
+  if (cityBoundsById.has(cityId)) return cityBoundsById.get(cityId);
   await loadCityOutlines();
-  const b = cityBoundsById.get(cityId);
+  return cityBoundsById.get(cityId) || null;
+}
+
+export async function getCityFitBounds(cityId) {
+  const b = await getCityBbox(cityId);
   if (!b) return null;
   return [[b.west, b.south], [b.east, b.north]];
+}
+
+/** Plain city facts from city_outlines (for Data page / summaries). */
+export async function getCityOutlineProps(cityId) {
+  if (!cityId) return null;
+  const data = await loadCityOutlines();
+  const feat = (data.features || []).find((f) => f?.properties?.city_id === cityId);
+  return feat?.properties || null;
 }
 
 function loadAllWards() {
@@ -280,38 +298,47 @@ export function wardDisplayName(props = {}) {
 }
 
 export function ensureCompareWardLayers(map, { beforeId } = {}) {
-  if (!map || map.getSource(COMPARE_WARD_SRC)) return;
-  map.addSource(COMPARE_WARD_SRC, { type: 'geojson', data: EMPTY_FC });
-  const before = beforeId && map.getLayer(beforeId) ? beforeId : undefined;
-  map.addLayer({
-    id: COMPARE_WARD_FILL,
-    type: 'fill',
-    source: COMPARE_WARD_SRC,
-    paint: {
-      'fill-color': [
-        'match', ['get', 'slot'],
-        'A', '#3B82F6',
-        'B', '#A855F7',
-        '#C2410C',
-      ],
-      'fill-opacity': 0.16,
-    },
-  }, before);
-  map.addLayer({
-    id: COMPARE_WARD_LINE,
-    type: 'line',
-    source: COMPARE_WARD_SRC,
-    paint: {
-      'line-color': [
-        'match', ['get', 'slot'],
-        'A', '#2563EB',
-        'B', '#9333EA',
-        '#C2410C',
-      ],
-      'line-width': 2.25,
-      'line-opacity': 0.95,
-    },
-  }, before);
+  if (!map || !map.getStyle?.() || map.getSource(COMPARE_WARD_SRC)) return;
+  try {
+    if (typeof map.isStyleLoaded === 'function' && !map.isStyleLoaded()) return;
+  } catch (_) {
+    return;
+  }
+  try {
+    map.addSource(COMPARE_WARD_SRC, { type: 'geojson', data: EMPTY_FC });
+    const before = beforeId && map.getLayer(beforeId) ? beforeId : undefined;
+    map.addLayer({
+      id: COMPARE_WARD_FILL,
+      type: 'fill',
+      source: COMPARE_WARD_SRC,
+      paint: {
+        'fill-color': [
+          'match', ['get', 'slot'],
+          'A', '#3B82F6',
+          'B', '#A855F7',
+          '#C2410C',
+        ],
+        'fill-opacity': 0.16,
+      },
+    }, before);
+    map.addLayer({
+      id: COMPARE_WARD_LINE,
+      type: 'line',
+      source: COMPARE_WARD_SRC,
+      paint: {
+        'line-color': [
+          'match', ['get', 'slot'],
+          'A', '#2563EB',
+          'B', '#9333EA',
+          '#C2410C',
+        ],
+        'line-width': 2.25,
+        'line-opacity': 0.95,
+      },
+    }, before);
+  } catch (err) {
+    console.error('[SamaajData] Compare ward layers failed', err);
+  }
 }
 
 export function setCompareWardFeatures(map, featureA, featureB) {

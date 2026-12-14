@@ -62,7 +62,8 @@ import {
   TestTube2,
   Megaphone,
   HeartPulse,
-  Hexagon
+  Hexagon,
+  BookOpen,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import maplibregl from 'maplibre-gl';
@@ -80,12 +81,15 @@ import ActiveNinjasPanel from './components/ActiveNinjasPanel';
 import {
   INDIA_VIEW,
   INDIA_FIT_BOUNDS,
+  INDIA_FIT_PADDING,
+  INDIA_FIT_MAX_ZOOM,
   WARD_MIN_ZOOM,
   BOUNDARY_MODES,
   WARD_FILL_LAYER_ID,
   AC_FILL_LAYER_ID,
   cityIdForLabel,
   getCityFitBounds,
+  getCityBbox,
   featureBbox,
   ensureBoundaryLayers,
   ensureWardSelectedLayers,
@@ -488,6 +492,13 @@ export default function App() {
   /** Admin boundaries: off | wards | assembly (s1d-style). */
   const [boundaryMode, setBoundaryMode] = useState('wards');
   const [boundariesBusy, setBoundariesBusy] = useState(false);
+  // City box totals + breakup (collapsible) when a focus city is selected from any route
+  const [citySummary, setCitySummary] = useState(null);
+  const [citySummaryOpen, setCitySummaryOpen] = useState(false);
+  const citySummaryGenRef = useRef(0);
+  const loadCitySummaryRef = useRef(null);
+  /** When set, Active citizens popup is scoped to ward/AC (not live viewport). */
+  const [ninjasScopeLabel, setNinjasScopeLabel] = useState('in this view');
   /** Explore: ward/AC tapped on map → focused left panel */
   const [selectedWard, setSelectedWard] = useState(null); // { kind, props, typeCounts, total, approx, ... }
   const [boundaryTapHint, setBoundaryTapHint] = useState(() => {
@@ -528,6 +539,7 @@ export default function App() {
   // Ensure landing CSS cannot leak onto the map shell (height:auto on #root kills MapLibre tiles).
   useEffect(() => {
     document.body.classList.remove('landing-active');
+    document.body.classList.remove('bg-black');
     const root = document.getElementById('root');
     const prev = {
       htmlOverflow: document.documentElement.style.overflow,
@@ -541,14 +553,25 @@ export default function App() {
     document.body.style.background = '#F6F5F2';
     if (root) {
       root.style.height = '100%';
+      root.style.minHeight = '100%';
       root.style.background = '#F6F5F2';
     }
+    // Layout can settle a tick after Home → /map; resize MapLibre once chrome is measurable.
+    const t1 = requestAnimationFrame(() => {
+      try { mapInstance.current?.resize(); } catch (_) { /* ignore */ }
+    });
+    const t2 = setTimeout(() => {
+      try { mapInstance.current?.resize(); } catch (_) { /* ignore */ }
+    }, 250);
     return () => {
+      cancelAnimationFrame(t1);
+      clearTimeout(t2);
       document.documentElement.style.overflow = prev.htmlOverflow;
       document.body.style.overflow = prev.bodyOverflow;
       document.body.style.background = '';
       if (root) {
         root.style.height = prev.rootHeight || '';
+        root.style.minHeight = '';
         root.style.background = '';
       }
     };
@@ -955,21 +978,30 @@ export default function App() {
       centerLng,
       nukkadUrl,
       loading: true,
+      citizensLoading: true,
+      citizensTotal: 0,
+      citizens: [],
+      citizensTruncated: false,
     });
 
     if (!bbox) {
       if (gen === boundarySelectGenRef.current) {
-        setSelectedWard((prev) => (prev ? { ...prev, loading: false } : null));
+        setSelectedWard((prev) => (prev ? { ...prev, loading: false, citizensLoading: false } : null));
       }
       return;
     }
 
     try {
-      const res = await fetch(
-        `${API_BASE}/api/tiles/bounds?west=${bbox.west}&south=${bbox.south}&east=${bbox.east}&north=${bbox.north}`
-      );
-      if (!res.ok) throw new Error('bounds failed');
-      const data = await res.json();
+      const [boundsRes, ninjasRes] = await Promise.all([
+        fetch(
+          `${API_BASE}/api/tiles/bounds?west=${bbox.west}&south=${bbox.south}&east=${bbox.east}&north=${bbox.north}`
+        ),
+        fetch(
+          `${API_BASE}/api/tiles/ninjas/viewport?west=${bbox.west}&south=${bbox.south}&east=${bbox.east}&north=${bbox.north}`
+        ),
+      ]);
+      if (!boundsRes.ok) throw new Error('bounds failed');
+      const data = await boundsRes.json();
       if (gen !== boundarySelectGenRef.current) return;
 
       const typeCounts = {};
@@ -980,6 +1012,18 @@ export default function App() {
         typeCounts[type] = count;
       });
       const totalFromTypes = Object.values(typeCounts).reduce((a, b) => a + b, 0);
+
+      let citizens = [];
+      let citizensTotal = 0;
+      let citizensTruncated = false;
+      if (ninjasRes.ok) {
+        try {
+          const nData = await ninjasRes.json();
+          citizens = Array.isArray(nData.ninjas) ? nData.ninjas : [];
+          citizensTotal = Number(nData.total) || 0;
+          citizensTruncated = Boolean(nData.truncated);
+        } catch (_) { /* keep empty */ }
+      }
 
       setSelectedWard({
         kind,
@@ -992,11 +1036,15 @@ export default function App() {
         centerLng,
         nukkadUrl,
         loading: false,
+        citizensLoading: false,
+        citizensTotal,
+        citizens,
+        citizensTruncated,
       });
     } catch (err) {
       console.error('Boundary bounds counts failed', err);
       if (gen !== boundarySelectGenRef.current) return;
-      setSelectedWard((prev) => (prev ? { ...prev, loading: false } : null));
+      setSelectedWard((prev) => (prev ? { ...prev, loading: false, citizensLoading: false } : null));
     }
   };
 
@@ -1008,10 +1056,83 @@ export default function App() {
   compareWardARef.current = compareWardA;
   compareWardBRef.current = compareWardB;
 
+  const loadCitySummary = async (city) => {
+    if (!city || city.name === 'India' || Number.isFinite(city.zoom)) {
+      setCitySummary(null);
+      return;
+    }
+    const cityId = cityIdForLabel(city.name);
+    const gen = ++citySummaryGenRef.current;
+    setCitySummary({
+      cityName: city.name,
+      cityId,
+      total: 0,
+      typeCounts: {},
+      loading: true,
+    });
+    // Keep collapsed until the user expands in the left panel
+    setCitySummaryOpen(false);
+    try {
+      const bbox = cityId ? await getCityBbox(cityId) : null;
+      if (!bbox) {
+        if (gen === citySummaryGenRef.current) {
+          setCitySummary({
+            cityName: city.name,
+            cityId,
+            total: 0,
+            typeCounts: {},
+            loading: false,
+          });
+        }
+        return;
+      }
+      const res = await fetch(
+        `${API_BASE}/api/tiles/bounds?west=${bbox.west}&south=${bbox.south}&east=${bbox.east}&north=${bbox.north}`
+      );
+      if (!res.ok) throw new Error('bounds failed');
+      const data = await res.json();
+      if (gen !== citySummaryGenRef.current) return;
+      const typeCounts = {};
+      Object.entries(data.counts || {}).forEach(([type, count]) => {
+        const t = String(type || '');
+        if (!t || t === 'Action') return;
+        if (t.toLowerCase().includes('ninja')) return;
+        typeCounts[type] = count;
+      });
+      const totalFromTypes = Object.values(typeCounts).reduce((a, b) => a + b, 0);
+      setCitySummary({
+        cityName: city.name,
+        cityId,
+        total: totalFromTypes || data.total || 0,
+        typeCounts,
+        loading: false,
+      });
+    } catch (err) {
+      console.error('City summary counts failed', err);
+      if (gen !== citySummaryGenRef.current) return;
+      setCitySummary({
+        cityName: city.name,
+        cityId,
+        total: 0,
+        typeCounts: {},
+        loading: false,
+      });
+    }
+  };
+  loadCitySummaryRef.current = loadCitySummary;
+
   const handleCitySelect = async (city) => {
     setSelectedCity(city);
     setShowCityDropdown(false);
     clearSelectedWard();
+    // New city → fresh ward picks in compare
+    if (isComparingRef.current && compareModeRef.current === 'wards') {
+      clearCompareWards();
+      setBoundaryMode((prev) => (prev === 'off' ? 'wards' : prev));
+      setLocateCompareError('');
+    }
+
+    loadCitySummary(city);
 
     const map = mapInstance.current;
     if (!map) return;
@@ -1022,7 +1143,11 @@ export default function App() {
     // India overview — full national frame (no density settle)
     if (city.name === 'India' || Number.isFinite(city.zoom)) {
       try {
-        map.fitBounds(INDIA_FIT_BOUNDS, { padding: 48, duration: 1200 });
+        map.fitBounds(INDIA_FIT_BOUNDS, {
+          padding: INDIA_FIT_PADDING,
+          duration: 1200,
+          maxZoom: INDIA_FIT_MAX_ZOOM,
+        });
       } catch (_) {
         map.flyTo({
           center: [city.lon, city.lat],
@@ -1247,6 +1372,7 @@ export default function App() {
             pendingCityFitRef.current = cityIdForLabel(match.name) || cityId;
             startCenter = [match.lon, match.lat];
             startZoom = 10;
+            // City deep-link from Home / Data — load totals after mount via pendingCityFit
           } else if (cityId) {
             pendingCityFitRef.current = cityId;
           }
@@ -1597,13 +1723,21 @@ export default function App() {
             } catch (err) {
               console.error('Pending city fitBounds failed', err);
             }
+            const matchCity =
+              FOCUS_CITIES.find((c) => cityIdForLabel(c.name) === cityId) ||
+              { name: cityId.charAt(0).toUpperCase() + cityId.slice(1), lon: 0, lat: 0 };
+            loadCitySummaryRef.current?.(matchCity);
             return;
           }
           // No city/lat deep-link: frame all of India
           try {
             const sp = new URLSearchParams(window.location.search);
             if (!sp.get('lat') && !sp.get('lng') && !sp.get('city')) {
-              mapInstance.current.fitBounds(INDIA_FIT_BOUNDS, { padding: 48, duration: 0 });
+              mapInstance.current.fitBounds(INDIA_FIT_BOUNDS, {
+                padding: INDIA_FIT_PADDING,
+                duration: 0,
+                maxZoom: INDIA_FIT_MAX_ZOOM,
+              });
             }
           } catch (_) { /* ignore */ }
         }).catch(() => {});
@@ -1812,6 +1946,17 @@ export default function App() {
       clearCompareWards();
     }
   }, [isComparing]);
+
+  // Dual-map on/off changes layout width — MapLibre needs an explicit resize.
+  useEffect(() => {
+    const bump = () => {
+      try { mapInstance.current?.resize(); } catch (_) { /* ignore */ }
+      try { mapInstance2.current?.resize(); } catch (_) { /* ignore */ }
+    };
+    bump();
+    const t = setTimeout(bump, 200);
+    return () => clearTimeout(t);
+  }, [dualMapCompare, isComparing, isMobile]);
 
   // Map 2 Initialization Logic (Secondary Viewport)
   useEffect(() => {
@@ -2545,7 +2690,7 @@ export default function App() {
             <span className="md:hidden">SD</span>
             <span className="hidden md:inline">SamaajData</span>
           </a>
-          {/* s1d-style Home / Explore / Compare — desktop */}
+          {/* s1d-style Home / Explore / Compare / Data — desktop */}
           <div className="sd-nav-desktop !mr-0" aria-label="Main">
             <a
               href="/"
@@ -2558,7 +2703,7 @@ export default function App() {
             >
               Home
             </a>
-            <span className="sd-nav-current">Explore map</span>
+            <span className="sd-nav-current !bg-[#16181D] !text-white">Explore map</span>
             <button
               type="button"
               className="sd-nav-link"
@@ -2566,6 +2711,28 @@ export default function App() {
             >
               Compare
             </button>
+            <a
+              href="/data"
+              className="sd-nav-link"
+              onClick={(e) => {
+                e.preventDefault();
+                const base = String(process.env.PUBLIC_URL || '').replace(/\/$/, '');
+                window.location.assign(`${base}/data` || '/data');
+              }}
+            >
+              Use the data
+            </a>
+            <a
+              href="/stories"
+              className="sd-nav-link"
+              onClick={(e) => {
+                e.preventDefault();
+                const base = String(process.env.PUBLIC_URL || '').replace(/\/$/, '');
+                window.location.assign(`${base}/stories` || '/stories');
+              }}
+            >
+              Stories
+            </a>
           </div>
         </div>
 
@@ -2655,12 +2822,15 @@ export default function App() {
           <div className="relative flex items-center justify-end gap-3" ref={ninjaDropdownRef}>
             <button
               type="button"
-              onClick={() => setNinjaDropdownOpen(v => !v)}
+              onClick={() => {
+                setNinjasScopeLabel('in this view');
+                setNinjaDropdownOpen((v) => !v);
+              }}
               className="flex items-center gap-3 focus:outline-none group"
-              aria-label={activeNinjasTotal > 0 ? `Active Ninjas: ${activeNinjasTotal} in this view` : 'Active Ninjas'}
+              aria-label={activeNinjasTotal > 0 ? `Active citizens: ${activeNinjasTotal} in this view` : 'Active citizens'}
             >
               <div className="flex-col items-end hidden sm:flex">
-                <span className="text-[10px] font-bold text-emerald-500 uppercase tracking-widest leading-none mb-1">Active Ninjas</span>
+                <span className="text-[10px] font-bold text-emerald-500 uppercase tracking-widest leading-none mb-1">Active citizens</span>
                 <span className="text-[9px] font-bold uppercase tracking-widest text-[#4B5059] bg-[#F1EFEA] border border-[#DCD9D2] rounded-full px-2 py-0.5 leading-none tabular-nums">
                   {activeNinjasLoading ? '…' : activeNinjasTotal > 0 ? `${activeNinjasTotal} here` : 'None here'}
                 </span>
@@ -2684,7 +2854,11 @@ export default function App() {
                     total={activeNinjasTotal}
                     truncated={activeNinjasTruncated}
                     loading={activeNinjasLoading}
-                    onClose={() => setNinjaDropdownOpen(false)}
+                    scopeLabel={ninjasScopeLabel}
+                    onClose={() => {
+                      setNinjaDropdownOpen(false);
+                      setNinjasScopeLabel('in this view');
+                    }}
                   />
                 </motion.div>
               )}
@@ -2856,11 +3030,28 @@ export default function App() {
                   onLocateMe={handleLocateMe}
                   locateBusy={locateBusy}
                   onShowIndia={() => handleCitySelect(CITIES[0])}
-                  onOpenActiveCitizens={() => setNinjaDropdownOpen(true)}
+                  onOpenActiveCitizens={() => {
+                    setNinjasScopeLabel('in this view');
+                    setNinjaDropdownOpen(true);
+                  }}
                   activeCitizensTotal={activeNinjasTotal}
                   activeCitizensLoading={activeNinjasLoading}
+                  citySummary={citySummary}
+                  citySummaryOpen={citySummaryOpen}
+                  onToggleCitySummary={() => setCitySummaryOpen((o) => !o)}
                   selectedWard={selectedWard}
                   onClearSelectedWard={clearSelectedWard}
+                  onOpenWardActiveCitizens={() => {
+                    if (!selectedWard) return;
+                    setActiveNinjas(Array.isArray(selectedWard.citizens) ? selectedWard.citizens : []);
+                    setActiveNinjasTotal(Number(selectedWard.citizensTotal) || 0);
+                    setActiveNinjasTruncated(Boolean(selectedWard.citizensTruncated));
+                    setActiveNinjasLoading(Boolean(selectedWard.citizensLoading));
+                    setNinjasScopeLabel(
+                      selectedWard.kind === 'assembly' ? 'in this constituency' : 'in this ward'
+                    );
+                    setNinjaDropdownOpen(true);
+                  }}
                   onOpenWardNukkad={(ward) => {
                     const target = ward || selectedWard;
                     const lat = target?.centerLat;
@@ -2988,37 +3179,32 @@ export default function App() {
         </section>
 
         {/* --- MAP ENGINE (Dual WebGL Architecture) --- */}
-        <div className="flex-1 relative bg-[#F6F5F2] z-0 flex" style={{ width: '100%', height: '100%' }}>
+        <div className="flex-1 relative bg-[#F6F5F2] z-0 flex min-h-0" style={{ width: '100%', height: '100%' }}>
 
-          {/* Primary Viewport (Map 1) */}
-          <motion.div
-            className={isMobile && dualMapCompare ? 'absolute inset-0' : 'relative h-full'}
-            onMouseEnter={() => !isMobile && setActiveViewport('A')}
-            animate={{
-              width: dualMapCompare && !isMobile ? '50%' : '100%',
-              opacity: isMobile && dualMapCompare && activeViewport !== 'A' ? 0 : 1,
-            }}
-            style={
+          {/* Primary Viewport (Map 1) — always mounted (same mapRef); avoid framer width-only anim collapsing height */}
+          <div
+            className={
               isMobile && dualMapCompare
-                ? { pointerEvents: activeViewport === 'A' ? 'auto' : 'none', zIndex: activeViewport === 'A' ? 2 : 1 }
-                : undefined
+                ? 'absolute inset-0'
+                : 'relative h-full min-h-0'
             }
-            transition={{ type: 'spring', bounce: 0, duration: 0.5, ease: "easeInOut" }}
+            onMouseEnter={() => !isMobile && setActiveViewport('A')}
+            style={{
+              width: dualMapCompare && !isMobile ? '50%' : '100%',
+              height: '100%',
+              flex: dualMapCompare && !isMobile ? '0 0 50%' : '1 1 auto',
+              opacity: isMobile && dualMapCompare && activeViewport !== 'A' ? 0 : 1,
+              pointerEvents: isMobile && dualMapCompare && activeViewport !== 'A' ? 'none' : 'auto',
+              zIndex: isMobile && dualMapCompare ? (activeViewport === 'A' ? 2 : 1) : undefined,
+            }}
           >
             <div ref={mapRef} className="absolute inset-0 z-0" style={{ width: '100%', height: '100%', display: 'block' }} />
-
-            {/* Primary Viewport Badge (areas compare on desktop) */}
-            <AnimatePresence>
-              {dualMapCompare && !isMobile && (
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }}
-                  className="absolute bottom-6 left-1/2 -translate-x-1/2 px-5 py-2 rounded-full bg-white shadow-2xl z-[400] pointer-events-none"
-                >
-                  <span className="text-xs font-black tracking-widest uppercase text-black">Area A</span>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </motion.div>
+            {dualMapCompare && !isMobile && (
+              <div className="absolute bottom-6 left-1/2 -translate-x-1/2 px-5 py-2 rounded-full bg-white shadow-2xl z-[400] pointer-events-none">
+                <span className="text-xs font-black tracking-widest uppercase text-black">Area A</span>
+              </div>
+            )}
+          </div>
 
           {/* Secondary Viewport (Map 2) — map-areas compare only */}
           <AnimatePresence>
@@ -3166,7 +3352,7 @@ export default function App() {
 
           {/* Zoom controls — deferred until map tools reveal; hide on mobile while layers open */}
           {mapToolsRevealed && !(isMobile && datasetDropdownOpen) && (
-            <div className={`absolute right-3 md:right-6 z-[600] flex flex-col rounded-2xl overflow-hidden border border-[#DCD9D2] bg-white/95 backdrop-blur-md shadow-2xl ${isMobile ? (isComparing && !mobilePanelOpen ? 'bottom-[calc(4rem+env(safe-area-inset-bottom,0px)+12.5rem)]' : 'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))]') : 'bottom-6'}`}>
+            <div className={`absolute right-3 md:right-6 z-[600] flex flex-col rounded-2xl overflow-hidden border-[1.5px] border-[#16181D] bg-white shadow-md ${isMobile ? (isComparing && !mobilePanelOpen ? 'bottom-[calc(4rem+env(safe-area-inset-bottom,0px)+12.5rem)]' : 'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))]') : 'bottom-6'}`}>
               <button
                 onClick={() => (isComparing && activeViewport === 'B' ? mapInstance2.current : mapInstance.current)?.zoomIn()}
                 title="Zoom in"
@@ -3187,23 +3373,19 @@ export default function App() {
             </div>
           )}
 
-          {/* Map Filters Overlay */}
-          <div className={`absolute z-[600] flex flex-wrap items-center gap-2 ${isMobile ? 'top-3 left-3 right-3 max-w-none' : 'top-6 left-6 max-w-[calc(100%-3rem)]'}`}>
+          {/* Map filters — CSS-pinned top-left of the map pane (never centre) */}
+          <div className="sd-map-tools">
             {/* Boundaries — Off | Wards | Assembly (s1d-style) */}
             <div className="flex flex-col gap-1.5 max-w-full">
-              <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-full border border-[#DCD9D2] bg-white/95 backdrop-blur-md shadow-sm w-max max-w-full">
-                <Hexagon className="w-3.5 h-3.5 text-[#4B5059] ml-1.5 shrink-0" />
-                <span className="text-[11px] font-semibold text-[#4B5059] pr-1 hidden sm:inline">Boundaries</span>
+              <div className="sd-map-pill">
+                <Hexagon className="w-3.5 h-3.5 text-[#16181D] ml-1 shrink-0" />
+                <span className="text-[11px] font-bold text-[#16181D] pr-1 hidden sm:inline">Boundaries</span>
                 {BOUNDARY_MODES.map((m) => (
                   <button
                     key={m.id}
                     type="button"
                     onClick={() => setBoundaryMode(m.id)}
-                    className={`px-2.5 py-1 rounded-full text-xs font-semibold transition-colors ${
-                      boundaryMode === m.id
-                        ? 'bg-[#16181D] text-white'
-                        : 'text-[#33363C] hover:bg-[#F1EFEA]'
-                    }`}
+                    className={`sd-map-seg${boundaryMode === m.id ? ' is-on' : ''}`}
                   >
                     {m.label}
                   </button>
@@ -3213,14 +3395,14 @@ export default function App() {
                 ) : null}
               </div>
               {boundaryMode !== 'off' && !isComparing && (
-                <p className="text-[11px] text-[#4B5059] px-1 leading-snug">
+                <p className="sd-map-hint">
                   {boundaryMode === 'wards'
                     ? 'Tap a ward for details'
                     : 'Tap a constituency for details'}
                 </p>
               )}
               {boundaryTapHint && boundaryMode !== 'off' && !isComparing && !selectedWard && (
-                <div className="flex items-start gap-2 max-w-sm px-3 py-2.5 rounded-xl border border-[#DCD9D2] bg-white/95 backdrop-blur-md shadow-sm">
+                <div className="flex items-start gap-2 max-w-sm px-3 py-2.5 rounded-xl border-[1.5px] border-[#16181D] bg-white shadow-md">
                   <p className="text-xs text-[#33363C] leading-relaxed flex-1">
                     {boundaryMode === 'wards'
                       ? 'Tap any ward on the map to see its name, facts, and what’s nearby.'
@@ -3241,16 +3423,14 @@ export default function App() {
             {/* Dataset filter: categories → subcategories, built from the data */}
             <div className="relative" ref={datasetDropdownRef}>
               <button
+                type="button"
                 onClick={() => {
                   const next = !datasetDropdownOpen;
                   setDatasetDropdownOpen(next);
                   setDatasetSearch('');
                   if (next) { setVerificationDropdownOpen(false); setDropdownOpen(false); }
                 }}
-                className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-colors border ${datasetFilters.length > 0 || verificationFilters.length > 0 || datasetDropdownOpen
-                    ? 'bg-[#16181D] text-white border-[#16181D] shadow-md'
-                    : 'bg-white/95 backdrop-blur-md text-[#33363C] border-[#DCD9D2] hover:border-[#9C978D] hover:bg-[#F6F5F2]'
-                  }`}
+                className={`sd-map-pill-btn${datasetFilters.length > 0 || verificationFilters.length > 0 || datasetDropdownOpen ? ' is-on' : ''}`}
               >
                 <Layers className="w-4 h-4" />
                 {(() => {
@@ -3480,6 +3660,7 @@ export default function App() {
                 )}
               </AnimatePresence>
             </div>
+
           </div>
 
 
@@ -3492,17 +3673,28 @@ export default function App() {
           {[
             { id: 'area', label: 'Explore', Icon: MapIcon },
             { id: 'assistant', label: 'Ask', Icon: Sparkles },
-            { id: 'home', label: 'About', Icon: Info },
+            { id: 'data', label: 'Data', Icon: ClipboardList },
+            { id: 'stories', label: 'Stories', Icon: BookOpen },
             { id: 'compare', label: 'Compare', Icon: Columns2 },
           ].map(({ id, label, Icon }) => {
             const active = id === 'compare'
               ? isComparing
-              : activeTab === id && mobilePanelOpen;
+              : id !== 'data' && id !== 'stories' && activeTab === id && mobilePanelOpen;
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => {
+                  if (id === 'data') {
+                    const base = String(process.env.PUBLIC_URL || '').replace(/\/$/, '');
+                    window.location.assign(`${base}/data` || '/data');
+                    return;
+                  }
+                  if (id === 'stories') {
+                    const base = String(process.env.PUBLIC_URL || '').replace(/\/$/, '');
+                    window.location.assign(`${base}/stories` || '/stories');
+                    return;
+                  }
                   if (id === 'compare') {
                     if (isComparing) {
                       if (mobilePanelOpen && activeTab === 'area') {

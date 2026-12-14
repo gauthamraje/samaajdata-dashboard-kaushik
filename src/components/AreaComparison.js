@@ -2,7 +2,7 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import {
   ArrowLeft, Activity, School, Hospital, AlertTriangle, Lightbulb, MapPin,
-  Navigation, Loader2, X,
+  Navigation, Loader2, X, ClipboardCheck, Trash2, Droplet,
 } from 'lucide-react';
 import { wardDisplayName } from '../geo/boundaries';
 
@@ -19,6 +19,32 @@ const metricValue = (m) => {
   if (!m || m.available === false) return null;
   return m.value;
 };
+
+/** Sum selected API type keys from a ward's typeCounts (citizen-facing buckets). */
+const sumTypes = (typeCounts, keys) => {
+  if (!typeCounts) return null;
+  let sum = 0;
+  let hit = false;
+  for (const k of keys) {
+    if (typeCounts[k] != null) {
+      sum += Number(typeCounts[k]) || 0;
+      hit = true;
+    }
+  }
+  return hit ? sum : null;
+};
+
+/** Curated ward compare rows — labels match Explore; keys are API subcategory names. */
+const WARD_COMPARE_ROWS = [
+  { key: 'schools', label: 'Schools', icon: School, types: ['Schools', 'School'] },
+  { key: 'health', label: 'Health centres', icon: Hospital, types: ['Facility', 'Health'] },
+  { key: 'street', label: 'Street checks', icon: ClipboardCheck, types: ['Multi', 'Infrastructure'] },
+  { key: 'lights', label: 'Street light checks', icon: Lightbulb, types: ['StreetLights'] },
+  { key: 'waste', label: 'Waste & garbage checks', icon: Trash2, types: ['Waste Segregation', 'Waste Audit'] },
+  { key: 'water', label: 'Water checks', icon: Droplet, types: ['Water Availability', 'Water Quality', 'Household Audit'] },
+  { key: 'drains', label: 'Drain audits', icon: AlertTriangle, types: ['Drain Audit'] },
+  { key: 'toilets', label: 'Public toilets', icon: MapPin, types: ['Toilets', 'Public Toilets'] },
+];
 
 const MetricRow = ({ label, valueA, valueB, icon: Icon }) => {
   const aMissing = valueA === null || valueA === undefined;
@@ -76,8 +102,10 @@ const emptyMetrics = {
 function WardSlotCard({ slot, ward, onClear, onOpenNukkad, colorClass }) {
   const p = ward?.props || {};
   const name = ward ? wardDisplayName(p) : null;
+  const hasKm = p.km2 != null && p.km2 !== '';
+  const hasPop = p.pop2011 != null && p.pop2011 !== '';
   return (
-    <div className={`rounded-xl border border-[#DCD9D2] bg-white p-4 flex flex-col gap-2 min-h-[7.5rem]`}>
+    <div className="rounded-xl border border-[#DCD9D2] bg-white p-4 flex flex-col gap-2 min-h-[7.5rem]">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <div className={`w-2.5 h-2.5 rounded-full ${colorClass}`} />
@@ -99,10 +127,21 @@ function WardSlotCard({ slot, ward, onClear, onOpenNukkad, colorClass }) {
           <p className="text-[11px] text-[#4B5059] leading-relaxed">
             {[p.city, p.ac_name, p.zone].filter(Boolean).join(' · ')}
           </p>
-          {p.km2 != null && p.km2 !== '' && (
-            <p className="text-[11px] text-[#4B5059]">{Number(p.km2).toLocaleString('en-IN')} km²
-              {p.pop2011 != null && p.pop2011 !== '' ? ` · pop ${Number(p.pop2011).toLocaleString('en-IN')}` : ''}
-            </p>
+          {(hasKm || hasPop) && (
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <div className="rounded-lg bg-[#F6F5F2] px-2.5 py-2">
+                <p className="text-[9px] font-bold uppercase tracking-widest text-[#4B5059]">Area</p>
+                <p className="text-sm font-semibold text-[#16181D] tabular-nums mt-0.5">
+                  {hasKm ? `${Number(p.km2).toLocaleString('en-IN')} km²` : '—'}
+                </p>
+              </div>
+              <div className="rounded-lg bg-[#F6F5F2] px-2.5 py-2">
+                <p className="text-[9px] font-bold uppercase tracking-widest text-[#4B5059]">Pop (2011)</p>
+                <p className="text-sm font-semibold text-[#16181D] tabular-nums mt-0.5">
+                  {hasPop ? Number(p.pop2011).toLocaleString('en-IN') : '—'}
+                </p>
+              </div>
+            </div>
           )}
           {ward.loading && (
             <span className="text-[11px] text-[#4B5059] inline-flex items-center gap-1.5">
@@ -126,7 +165,7 @@ function WardSlotCard({ slot, ward, onClear, onOpenNukkad, colorClass }) {
         </>
       ) : (
         <p className="text-sm text-[#4B5059] leading-relaxed">
-          {slot === 'A' ? 'Tap a ward on the map, or use your location.' : 'Tap a second ward to compare.'}
+          {slot === 'A' ? 'Use your location or tap a ward on the map.' : 'Tap a nearby ward for Ward B.'}
         </p>
       )}
     </div>
@@ -149,6 +188,10 @@ export default function AreaComparison({
   locateCompareBusy = false,
   locateCompareError = '',
   onOpenWardNukkad,
+  focusCities = [],
+  selectedCity = null,
+  onCitySelect,
+  onShowIndia,
 }) {
   const isWards = compareMode === 'wards';
   const cmA = regionAData?.compareMetrics || emptyMetrics;
@@ -166,20 +209,17 @@ export default function AreaComparison({
     { key: 'blackspots', label: 'Garbage / blackspots', icon: MapPin, a: metricValue(mA.blackspots), b: metricValue(mB.blackspots) },
   ];
 
-  const typeKeys = Array.from(new Set([
-    ...Object.keys(compareWardA?.typeCounts || {}),
-    ...Object.keys(compareWardB?.typeCounts || {}),
-  ])).sort((a, b) => {
-    const ca = (compareWardA?.typeCounts?.[a] || 0) + (compareWardB?.typeCounts?.[a] || 0);
-    const cb = (compareWardA?.typeCounts?.[b] || 0) + (compareWardB?.typeCounts?.[b] || 0);
-    return cb - ca;
-  });
+  const wardRows = WARD_COMPARE_ROWS.map((row) => ({
+    ...row,
+    a: sumTypes(compareWardA?.typeCounts, row.types),
+    b: sumTypes(compareWardB?.typeCounts, row.types),
+  })).filter((row) => row.a != null || row.b != null);
 
   const anyAreaData = areaRows.some((r) => r.a !== null || r.b !== null);
   const pickHint = !compareWardA
-    ? 'Pick Ward A on the map'
+    ? 'Locate yourself or pick a city, then tap Ward A on the map.'
     : !compareWardB
-      ? 'Pick Ward B on the map'
+      ? 'Tap a nearby ward for Ward B.'
       : 'Both wards selected — clear one to re-pick';
 
   return (
@@ -222,7 +262,7 @@ export default function AreaComparison({
           </h2>
           <p className="text-sm text-[#4B5059] leading-relaxed">
             {isWards
-              ? 'Tap wards on the map (or use your location). Side-by-side facts and nearby records.'
+              ? 'Go to a city (or use your location), then tap two wards. See size, population, and what’s nearby.'
               : 'Search or pan Area A and Area B on the map, then read schools, health centres, and street issues below.'}
           </p>
         </div>
@@ -252,6 +292,46 @@ export default function AreaComparison({
 
         {isWards ? (
           <>
+            {(focusCities.length > 0 || typeof onShowIndia === 'function') && (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059]">
+                  Start in a city
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {typeof onShowIndia === 'function' && (
+                    <button
+                      type="button"
+                      onClick={onShowIndia}
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                        selectedCity?.name === 'India'
+                          ? 'bg-[#16181D] text-white border-[#16181D]'
+                          : 'bg-white text-[#33363C] border-[#DCD9D2] hover:border-[#9C978D]'
+                      }`}
+                    >
+                      India
+                    </button>
+                  )}
+                  {focusCities.map((city) => {
+                    const active = selectedCity?.name === city.name;
+                    return (
+                      <button
+                        type="button"
+                        key={city.name}
+                        onClick={() => onCitySelect?.(city)}
+                        className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                          active
+                            ? 'bg-[#16181D] text-white border-[#16181D]'
+                            : 'bg-white text-[#33363C] border-[#DCD9D2] hover:border-[#9C978D]'
+                        }`}
+                      >
+                        {city.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {typeof onLocateCompareWard === 'function' && (
               <button
                 type="button"
@@ -302,20 +382,25 @@ export default function AreaComparison({
                     <div className="w-2.5 h-2.5 rounded-full bg-purple-500" />
                   </div>
                 </div>
-                <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest">Records nearby (approx)</span>
-                {typeKeys.length === 0 && !(compareWardA?.loading || compareWardB?.loading) && (
-                  <p className="text-xs text-[#4B5059]">No type counts yet — try another ward or zoom into a covered city.</p>
+                <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest">
+                  Nearby (approx)
+                </span>
+                {wardRows.length === 0 && !(compareWardA?.loading || compareWardB?.loading) && (
+                  <p className="text-xs text-[#4B5059]">
+                    No schools, health centres, or street checks in these ward areas yet — try another city or zoom in.
+                  </p>
                 )}
-                {typeKeys.slice(0, 12).map((type) => (
+                {wardRows.map((row) => (
                   <MetricRow
-                    key={type}
-                    label={type}
-                    valueA={compareWardA?.typeCounts?.[type] ?? null}
-                    valueB={compareWardB?.typeCounts?.[type] ?? null}
+                    key={row.key}
+                    label={row.label}
+                    valueA={row.a}
+                    valueB={row.b}
+                    icon={row.icon}
                   />
                 ))}
                 <p className="text-[10px] text-[#9C978D] leading-relaxed">
-                  Counts use each ward’s map box (approx). Exact ward totals need a later server filter.
+                  Counts use each ward’s map box (approx). Street checks are citizen street audits (not the raw “Multi” label).
                 </p>
               </div>
             )}

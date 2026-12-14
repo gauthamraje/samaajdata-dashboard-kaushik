@@ -12,6 +12,8 @@ export default function ActiveNinjasPanel({
   truncated = false,
   loading = false,
   onClose,
+  /** e.g. "in this ward" — default is map view */
+  scopeLabel = 'in this view',
 }) {
   const [selectedId, setSelectedId] = useState(null);
   const [detail, setDetail] = useState(null);
@@ -139,9 +141,13 @@ export default function ActiveNinjasPanel({
     <div className="flex flex-col max-h-[min(70vh,420px)]">
       <div className="px-5 pt-4 pb-3 border-b border-[#E8E5DE] flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[11px] font-black uppercase tracking-widest text-[#4B5059]">Active Ninjas</p>
+          <p className="text-[11px] font-black uppercase tracking-widest text-[#4B5059]">Active citizens</p>
           <p className="text-[13px] font-semibold text-[#16181D] mt-0.5 truncate">
-            {loading ? 'Updating…' : total > 0 ? `${total.toLocaleString()} in this view` : 'None in this view'}
+            {loading
+              ? 'Updating…'
+              : total > 0
+                ? `${total.toLocaleString('en-IN')} ${scopeLabel}`
+                : `None ${scopeLabel}`}
           </p>
         </div>
         <button
@@ -167,7 +173,7 @@ export default function ActiveNinjasPanel({
               <Users className="w-5 h-5 text-[#4B5059]" />
             </div>
             <p className="text-sm text-[#33363C] leading-relaxed">
-              No active volunteers in this map view right now. Pan or zoom to another area, or check back later.
+              No active citizens {scopeLabel} right now. Try another area, or check back later.
             </p>
           </div>
         )}

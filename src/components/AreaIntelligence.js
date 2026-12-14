@@ -29,6 +29,7 @@ const VIEW_TYPE_LABELS = {
 const citizenTypeLabel = (type, issueConfig = {}) =>
   VIEW_TYPE_LABELS[type] || issueConfig[type]?.label || type;
 import AreaComparison from './AreaComparison';
+import CitySummaryCard from './CitySummaryCard';
 import API_BASE from '../config';
 import { isPlaceBucket, matchesDatasetFilters } from '../utils/placeIssueBuckets';
 
@@ -216,7 +217,7 @@ const RegionSearchInput = ({ region, panToRegion, getMapCenter, mapCenter }) => 
   );
 };
 
-export default function AreaIntelligence({ activeAreaIssues, activeAreaActions = [], activeActionFiltersList = { categories: [], actionTypes: [] }, regionAData, regionBData, impactFilter, setImpactFilter, actionTypeFilter, setActionTypeFilter, ISSUE_CONFIG, setActiveFilters, panToRegion, getMapCenter, getMapBounds, mapCenters, onVerifyIssue, resolvedIssueIds = [], isComparing, setIsComparing, onStartCompare, compareMode = 'wards', onCompareModeChange, compareWardA = null, compareWardB = null, onClearCompareWard, onLocateCompareWard, locateCompareBusy = false, locateCompareError = '', onIssueSelect, onWardInfo, datasetFilters = [], onBackToMaps, neighbourhoodLabel, mapZoom = 12, selectedCity = null, focusCities = [], onCitySelect, onLocateMe, locateBusy = false, onShowIndia, onOpenActiveCitizens, activeCitizensTotal = 0, activeCitizensLoading = false, selectedWard = null, onClearSelectedWard, onOpenWardNukkad }) {
+export default function AreaIntelligence({ activeAreaIssues, activeAreaActions = [], activeActionFiltersList = { categories: [], actionTypes: [] }, regionAData, regionBData, impactFilter, setImpactFilter, actionTypeFilter, setActionTypeFilter, ISSUE_CONFIG, setActiveFilters, panToRegion, getMapCenter, getMapBounds, mapCenters, onVerifyIssue, resolvedIssueIds = [], isComparing, setIsComparing, onStartCompare, compareMode = 'wards', onCompareModeChange, compareWardA = null, compareWardB = null, onClearCompareWard, onLocateCompareWard, locateCompareBusy = false, locateCompareError = '', onIssueSelect, onWardInfo, datasetFilters = [], onBackToMaps, neighbourhoodLabel, mapZoom = 12, selectedCity = null, focusCities = [], onCitySelect, onLocateMe, locateBusy = false, onShowIndia, onOpenActiveCitizens, activeCitizensTotal = 0, activeCitizensLoading = false, citySummary = null, citySummaryOpen = false, onToggleCitySummary, selectedWard = null, onClearSelectedWard, onOpenWardNukkad, onOpenWardActiveCitizens }) {
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showImpactFeed, setShowImpactFeed] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -366,6 +367,10 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
              locateCompareBusy={locateCompareBusy}
              locateCompareError={locateCompareError}
              onOpenWardNukkad={onOpenWardNukkad}
+             focusCities={focusCities}
+             selectedCity={selectedCity}
+             onCitySelect={onCitySelect}
+             onShowIndia={onShowIndia}
              SearchInputA={<RegionSearchInput region="A" panToRegion={panToRegion} getMapCenter={getMapCenter} mapCenter={mapCenters ? mapCenters.A : null} />}
              SearchInputB={<RegionSearchInput region="B" panToRegion={panToRegion} getMapCenter={getMapCenter} mapCenter={mapCenters ? mapCenters.B : null} />}
              onExplore={(region, filter) => {
@@ -711,6 +716,17 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                     );
                   })()}
                 </div>
+                {citySummary && citySummary.cityName && citySummary.cityName !== 'India' && (
+                  <CitySummaryCard
+                    cityName={citySummary.cityName}
+                    total={citySummary.total}
+                    typeCounts={citySummary.typeCounts}
+                    loading={citySummary.loading}
+                    expanded={citySummaryOpen}
+                    onToggle={onToggleCitySummary}
+                  />
+                )}
+
                 <div className="w-full h-px bg-[#E8E5DE]" />
               </>
             )}
@@ -845,6 +861,30 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                       )}
 
                       <div className="flex flex-col gap-2 pt-1">
+                        {typeof onOpenWardActiveCitizens === 'function' && (
+                          <button
+                            type="button"
+                            onClick={onOpenWardActiveCitizens}
+                            className="w-full min-h-[44px] rounded-lg border border-[#DCD9D2] bg-white text-[#16181D] font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#F1EFEA] active:scale-[0.98] transition-all"
+                          >
+                            <Users className="w-4 h-4 text-emerald-600" />
+                            {isAc ? 'Active citizens in this constituency' : 'Active citizens in this ward'}
+                            <span className="text-[11px] font-bold text-[#4B5059] tabular-nums">
+                              {selectedWard.citizensLoading
+                                ? '…'
+                                : (Number(selectedWard.citizensTotal) || 0) > 0
+                                  ? Number(selectedWard.citizensTotal).toLocaleString('en-IN')
+                                  : '0'}
+                            </span>
+                          </button>
+                        )}
+                        {!selectedWard.citizensLoading
+                          && (Number(selectedWard.citizensTotal) || 0) === 0
+                          && (
+                          <p className="text-[11px] text-[#4B5059] leading-relaxed px-0.5">
+                            No active citizens mapped here yet.
+                          </p>
+                        )}
                         {!isAc && typeof onOpenWardNukkad === 'function' && (
                           <button
                             type="button"

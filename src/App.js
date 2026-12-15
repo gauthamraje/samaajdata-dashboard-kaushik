@@ -248,6 +248,36 @@ const CITIES = [
 
 const FOCUS_CITIES = CITIES.filter((c) => c.name !== 'India');
 
+/**
+ * Nominatim search biased to India / selected city — prefer near the city, do not hard-lock
+ * (bounded=0) so Ooty still appears while Bengaluru is selected.
+ */
+const buildNominatimSearchUrl = (query, city, { limit = 5 } = {}) => {
+  const params = new URLSearchParams({
+    format: 'json',
+    q: String(query || '').trim(),
+    limit: String(limit),
+    countrycodes: 'in',
+  });
+  if (
+    city
+    && city.name
+    && city.name !== 'India'
+    && Number.isFinite(city.lat)
+    && Number.isFinite(city.lon)
+  ) {
+    const pad = 0.55; // ~soft metro bias
+    const west = city.lon - pad;
+    const east = city.lon + pad;
+    const south = city.lat - pad;
+    const north = city.lat + pad;
+    // Nominatim viewbox: left, top, right, bottom
+    params.set('viewbox', `${west},${north},${east},${south}`);
+    params.set('bounded', '0');
+  }
+  return `https://nominatim.openstreetmap.org/search?${params.toString()}`;
+};
+
 // Density-aware settle: zoom so the viewport shows ~minPoints datapoints.
 const DENSITY_ZOOM = {
   minPoints: 100,
@@ -675,7 +705,9 @@ export default function App() {
       setShowSearchDropdown(true);
       searchTimeoutRef.current = setTimeout(async () => {
         try {
-          const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=5`);
+          const res = await fetch(buildNominatimSearchUrl(query, selectedCity, { limit: 5 }), {
+            headers: { Accept: 'application/json' },
+          });
           const data = await res.json();
           setSearchResults(data || []);
         } catch (err) {
@@ -973,10 +1005,9 @@ export default function App() {
     setLocateCompareError('');
     setLocateCompareBusy(true);
     try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=1`,
-        { headers: { Accept: 'application/json' } }
-      );
+      const res = await fetch(buildNominatimSearchUrl(q, selectedCity, { limit: 1 }), {
+        headers: { Accept: 'application/json' },
+      });
       const data = await res.json();
       const hit = Array.isArray(data) && data[0];
       if (!hit) {
@@ -1291,10 +1322,9 @@ export default function App() {
     const q = String(query || '').trim();
     if (q.length < 2) return false;
     try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=1`,
-        { headers: { Accept: 'application/json' } }
-      );
+      const res = await fetch(buildNominatimSearchUrl(q, selectedCity, { limit: 1 }), {
+        headers: { Accept: 'application/json' },
+      });
       const data = await res.json();
       const hit = Array.isArray(data) && data[0];
       if (!hit) return false;
@@ -2888,7 +2918,11 @@ export default function App() {
                   onChange={handleSearchInput}
                   onFocus={() => { if (searchResults.length > 0) setShowSearchDropdown(true) }}
                   onBlur={() => setTimeout(() => setShowSearchDropdown(false), 200)}
-                  placeholder="Search your area or a place"
+                  placeholder={
+                    selectedCity?.name && selectedCity.name !== 'India'
+                      ? `Search near ${selectedCity.name}`
+                      : 'Search a place in India'
+                  }
                   className="w-full h-full bg-transparent pl-10 pr-4 text-base text-[#16181D] focus:outline-none placeholder:text-[#4B5059]"
                   style={{ fontSize: 16 }}
                 />
@@ -3327,11 +3361,7 @@ export default function App() {
                 }}
                 className="w-full min-h-[48px] rounded-xl border border-[#DCD9D2] bg-white/95 backdrop-blur-md shadow-lg px-4 text-sm font-semibold text-[#16181D] flex items-center justify-between gap-3"
               >
-                <span>
-                  {!compareWardA || !compareWardB
-                    ? 'Open scorecard · pick wards'
-                    : 'View ward scorecard'}
-                </span>
+                <span>Compare areas</span>
                 <span className="text-[#C2410C] text-xs font-bold uppercase tracking-wide">Open</span>
               </button>
             </div>

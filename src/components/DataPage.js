@@ -221,6 +221,22 @@ export default function DataPage({ onHome, onExplore, onCompare, onOpenMap, onSt
           </p>
         </section>
 
+        <section className="sd-sec sd-timely" aria-labelledby="sd-data-timely">
+          <h2 id="sd-data-timely">Bengaluru voters by ward</h2>
+          <p className="sd-muted" style={{ marginBottom: 14 }}>
+            Estimated voter numbers for all 369 wards, as a map, tables and CSV. Not the official
+            roll. Booth-to-ward placement by Sarthak and Nukkad (s1d labs), used with permission.
+          </p>
+          <p className="sd-timely-actions">
+            <a className="sd-btn sd-btn-act" href="/bengaluru-voter-list/">
+              Find your ward
+            </a>
+            <a className="sd-linkbtn" href="/bengaluru-voter-stats/">
+              Tables &amp; CSV
+            </a>
+          </p>
+        </section>
+
         <section className="sd-sec" aria-labelledby="sd-data-what">
           <h2 id="sd-data-what">What is in SamaajData</h2>
 

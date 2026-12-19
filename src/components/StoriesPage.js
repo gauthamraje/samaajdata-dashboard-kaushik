@@ -1,136 +1,134 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect } from 'react';
 import BrandMark from './BrandMark';
 
-const TOPICS = [
-  { id: 'all', label: 'All' },
-  { id: 'streets', label: 'Streets' },
-  { id: 'water', label: 'Water' },
-  { id: 'rivers', label: 'Rivers' },
-  { id: 'health', label: 'Health' },
-  { id: 'rain', label: 'Rain & relief' },
-  { id: 'farms', label: 'Farms & air' },
-  { id: 'schemes', label: 'Schemes' },
-  { id: 'village', label: 'Village' },
-];
+const BASE = process.env.PUBLIC_URL === '/' ? '' : process.env.PUBLIC_URL || '';
+const cover = (file) => `${BASE}/story-covers/${file}`;
+const terraso = (path) => `https://app.terraso.org/tools/story-maps/${path}`;
 
-/** Always visible chips; the rest sit behind “More” on small screens. */
-const PRIMARY_TOPIC_IDS = ['all', 'streets', 'water', 'health', 'rain', 'village'];
-
-/** Curated citizen stories — open on Terraso.
+/**
+ * Citizen stories. Full versions open on Terraso.
  * Covers live in public/story-covers/ (not /stories — that path is the page route).
+ * `tryIt` is the one thing a reader can copy. `credit` is only for images with a known source.
  */
-const STORIES = [
+const LEAD_STORY = {
+  id: 'shrirampur',
+  title: 'A village that cleared its own lanes',
+  summary:
+    'In Shrirampur, volunteers surveyed the village and went to 325 homes. Then 45 of them removed 27 encroachments and unblocked 15 drains.',
+  tryIt: 'Walk your area with friends and list every problem before you start fixing.',
+  place: 'Shrirampur, Bihar',
+  author: 'Ritika Gupta',
+  image: cover('shrirampur-before-after.jpg'),
+  alt: 'The same village lane before, flooded and muddy, and after, clear enough to walk',
+  url: terraso('6e326af2/reimagining-community-the-shrirampur-village-transformation'),
+};
+
+const DID_STORIES = [
   {
-    id: 'street-audit',
-    title: 'Saving one street at a time',
-    summary: 'How street checks helped neighbours see problems clearly and push for fixes.',
-    place: 'City streets',
-    topic: 'streets',
-    image: `${process.env.PUBLIC_URL || ''}/story-covers/street-audit.jpg`,
-    url: 'https://app.terraso.org/tools/story-maps/197ec4ed/street-audit-saving-one-street-at-a-time',
-  },
-  {
-    id: 'forgotten-rivers',
-    title: 'The story of forgotten rivers',
-    summary: 'People mapping and remembering rivers that cities almost forgot.',
-    place: 'Rivers',
-    topic: 'rivers',
-    image: `${process.env.PUBLIC_URL || ''}/story-covers/forgotten-rivers.jpg`,
-    url: 'https://app.terraso.org/tools/story-maps/8361a12f/the-story-of-forgotten-rivers',
-  },
-  {
-    id: 'meri-bhi-awaaz',
-    title: 'Meri bhi awaaz suno',
-    summary: 'Unheard voices from the ground on schemes meant to help people.',
-    place: 'Across India',
-    topic: 'schemes',
-    image: `${process.env.PUBLIC_URL || ''}/story-covers/meri-bhi-awaaz.jpg`,
-    url: 'https://app.terraso.org/tools/story-maps/da76a223/meri-bhi-awaaz-suno-unheard-voices-from-the-ground-on-schemes',
-  },
-  {
-    id: 'shrirampur',
-    title: 'Reimagining community in Shrirampur',
-    summary: 'How a village came together to change everyday life where they live.',
-    place: 'Shrirampur',
-    topic: 'village',
-    image: `${process.env.PUBLIC_URL || ''}/story-covers/shrirampur.jpg`,
-    url: 'https://app.terraso.org/tools/story-maps/6e326af2/reimagining-community-the-shrirampur-village-transformation',
-  },
-  {
-    id: 'chennai-rains',
-    title: 'Chennai’s heavy rains — mapping support',
-    summary: 'Relief and support mapped while the city faced the October 2024 rains.',
-    place: 'Chennai',
-    topic: 'rain',
-    image: `${process.env.PUBLIC_URL || ''}/story-covers/chennai-rains.jpg`,
-    url: 'https://app.terraso.org/tools/story-maps/a01001ad/chennais-heavy-rains-relief-efforts-mapping-support-amidst-the-crisis-october-2024',
-  },
-  {
-    id: 'dengue-bengaluru',
-    title: 'Dengue in Bengaluru',
-    summary: 'How climate, city growth and health meet — and what people found on the ground.',
-    place: 'Bengaluru',
-    topic: 'health',
-    image: `${process.env.PUBLIC_URL || ''}/story-covers/dengue-bengaluru.jpg`,
-    url: 'https://app.terraso.org/tools/story-maps/d500d536/unraveling-the-web-climate-urbanization-and-the-dengue-crisis-in-bangalore',
+    id: 'stubble-punjab',
+    title: 'Turning farmers away from stubble burning',
+    summary:
+      'Hardeep used street plays and community meetings to promote mulching. The story credits this with keeping 10,500 acres from being burned.',
+    tryIt: 'Show people what they can do instead, not only the harm.',
+    place: 'Punjab',
+    author: 'Gauthamraj Elango',
+    image: cover('punjab-map.svg'),
+    alt: 'Outline map of Punjab',
+    credit: 'Map: Natural Earth',
+    url: terraso('653453c0/from-smoke-to-solutions-tackling-stubble-burning-in-punjab'),
   },
   {
     id: 'tap-aerators',
-    title: 'How 22 students saved 9 lakh litres',
-    summary: 'Students in Chennai installing tap aerators — small fixes, big water savings.',
+    title: 'How 22 students could save 9 lakh litres a year',
+    summary:
+      'They fitted tap aerators in 22 homes and 2 schools. The yearly saving is an estimate, based on 30 minutes of tap use a day.',
+    tryIt: 'Time how long a tap takes to fill a 1-litre bottle, before and after.',
     place: 'Chennai',
-    topic: 'water',
-    image: `${process.env.PUBLIC_URL || ''}/story-covers/tap-aerators.jpg`,
-    url: 'https://app.terraso.org/tools/story-maps/48a5308a/how-22-students-saved-9-lakh-litres-in-chennai-by-installing-tap-aerators',
+    author: 'Ritika Gupta',
+    image: cover('tap-aerators-closeup.jpg'),
+    alt: 'Two hands holding small round tap aerators',
+    url: terraso('48a5308a/how-22-students-saved-9-lakh-litres-in-chennai-by-installing-tap-aerators'),
   },
   {
-    id: 'stubble-punjab',
-    title: 'From smoke to solutions',
-    summary: 'Tackling stubble burning in Punjab with people, data and practical options.',
-    place: 'Punjab',
-    topic: 'farms',
-    image: `${process.env.PUBLIC_URL || ''}/story-covers/stubble-punjab.jpg`,
-    url: 'https://app.terraso.org/tools/story-maps/653453c0/from-smoke-to-solutions-tackling-stubble-burning-in-punjab',
+    id: 'dengue-bengaluru',
+    title: 'Four students took on dengue',
+    summary:
+      'After more than 20 cases at their school in Agara, they went to 20 homes in three villages to explain how to stop mosquitoes breeding.',
+    tryIt: 'Write a short script and start with the homes around your school.',
+    place: 'Bengaluru',
+    author: 'Gauthamraj Elango',
+    image: cover('dengue-poster.jpg'),
+    alt: 'Hand-drawn dengue poster with a mosquito over a globe',
+    url: terraso('d500d536/unraveling-the-web-climate-urbanization-and-the-dengue-crisis-in-bangalore'),
   },
 ];
 
-const topicLabel = (id) => TOPICS.find((t) => t.id === id)?.label || id;
+const PROBLEM_STORIES = [
+  {
+    id: 'forgotten-rivers',
+    title: 'Where does Bengaluru’s rain go?',
+    summary: 'It flows into two rivers that many people never notice. See how they became drains, and how another city brought its river back.',
+    place: 'Bengaluru',
+    author: 'Paani Earth Foundation',
+    image: cover('rivers-arkavathi.jpg'),
+    alt: 'Two boys beside the Arkavathi river',
+    credit: 'Photo: Paani Earth Foundation',
+    url: terraso('8361a12f/the-story-of-forgotten-rivers'),
+  },
+  {
+    id: 'meri-bhi-awaaz',
+    title: 'Why welfare schemes don’t reach people',
+    summary: 'Villagers used a simple phone line to say what went wrong: missing ration cards, late pensions and trouble with work and wages.',
+    place: 'Bihar, UP, MP and other states',
+    author: 'Ritika Gupta',
+    image: cover('schemes-mobile-vaani.jpg'),
+    alt: 'A woman in a field pointing to a chart about the Mobile Vaani phone service',
+    url: terraso('da76a223/meri-bhi-awaaz-suno-unheard-voices-from-the-ground-on-schemes'),
+  },
+  {
+    id: 'chennai-rains',
+    title: 'Chennai’s floods, October 2024',
+    summary: 'How 168 relief centres were mapped while the city was under water. This is a past event, so don’t rely on its contact numbers.',
+    place: 'Chennai',
+    author: 'Ritika Gupta',
+    image: cover('chennai-flood-map.jpg'),
+    alt: 'Map of past flooding in Chennai, 2003 to 2020',
+    credit: 'Map: @theurbanismguy',
+    url: terraso('a01001ad/chennais-heavy-rains-relief-efforts-mapping-support-amidst-the-crisis-october-2024'),
+  },
+];
 
-/**
- * Stories of impact — citizen write-ups that open on Terraso.
- * Same calm Home/Data chrome; plain language only.
- */
+const STREET_CHECK = {
+  whatsapp: 'https://api.whatsapp.com/send?phone=918095500118&text=streetaudit',
+  story: terraso('197ec4ed/street-audit-saving-one-street-at-a-time'),
+};
+
+function StoryCard({ story, lead }) {
+  return (
+    <article className={`sd-story${lead ? ' sd-story-lead' : ''}`}>
+      <img src={story.image} alt={story.alt} width={lead ? 1200 : 800} height={lead ? 1000 : 600} loading="lazy" decoding="async" />
+      <div className="sd-story-copy">
+        <p className="sd-story-meta">{story.place}</p>
+        <h3>
+          <a href={story.url} target="_blank" rel="noopener noreferrer">{story.title}</a>
+        </h3>
+        <p className="sd-story-sum">{story.summary}</p>
+        {story.tryIt ? <p className="sd-story-try"><b>Try it:</b> {story.tryIt}</p> : null}
+        <p className="sd-story-go" aria-hidden>Read the story ↗</p>
+        <p className="sd-story-by">
+          Story by {story.author}{story.credit ? ` · ${story.credit}` : ''}
+        </p>
+      </div>
+    </article>
+  );
+}
+
+/** Stories: what is happening now, what people did, and problems worth understanding. */
 export default function StoriesPage({ onHome, onExplore, onCompare, onData }) {
-  const [topic, setTopic] = useState('all');
-  const [moreTopics, setMoreTopics] = useState(false);
-  const [wideChips, setWideChips] = useState(false);
-
   useEffect(() => {
     document.body.classList.add('landing-active');
     return () => document.body.classList.remove('landing-active');
   }, []);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
-    const mq = window.matchMedia('(min-width: 800px)');
-    const sync = () => setWideChips(mq.matches);
-    sync();
-    mq.addEventListener?.('change', sync);
-    return () => mq.removeEventListener?.('change', sync);
-  }, []);
-
-  const list = useMemo(
-    () => (topic === 'all' ? STORIES : STORIES.filter((s) => s.topic === topic)),
-    [topic]
-  );
-
-  const featured = list[0] || null;
-  const rest = list.slice(1);
-
-  const primaryTopics = TOPICS.filter((t) => PRIMARY_TOPIC_IDS.includes(t.id));
-  const extraTopics = TOPICS.filter((t) => !PRIMARY_TOPIC_IDS.includes(t.id));
-  const topicInExtra = extraTopics.some((t) => t.id === topic);
-  const showExtra = wideChips || moreTopics || topicInExtra;
 
   const goHome = (e) => {
     e?.preventDefault?.();
@@ -152,136 +150,73 @@ export default function StoriesPage({ onHome, onExplore, onCompare, onData }) {
         </nav>
       </header>
 
-      <main id="sd-content" className="sd-page sd-page-narrow">
+      <main id="sd-content" className="sd-page">
         <section className="sd-hero" aria-labelledby="sd-stories-title">
           <h1 id="sd-stories-title" className="sd-display">Stories of impact</h1>
           <p className="sd-lead">
-            Citizens who fixed a problem where they live, written up so you can do it too.
+            What people did about a problem where they live, and how you can do the same.
           </p>
         </section>
 
-        <section className="sd-sec" aria-label="Filter by topic">
-          <div className="sd-topic-chips" role="list">
-            {primaryTopics.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="listitem"
-                className={`sd-topic-chip${topic === t.id ? ' is-on' : ''}`}
-                onClick={() => setTopic(t.id)}
-                aria-pressed={topic === t.id}
-              >
-                {t.label}
-              </button>
-            ))}
-            {showExtra
-              ? extraTopics.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    role="listitem"
-                    className={`sd-topic-chip${topic === t.id ? ' is-on' : ''}`}
-                    onClick={() => setTopic(t.id)}
-                    aria-pressed={topic === t.id}
-                  >
-                    {t.label}
-                  </button>
-                ))
-              : (
-                <button
-                  type="button"
-                  className="sd-topic-chip sd-topic-more"
-                  onClick={() => setMoreTopics(true)}
-                  aria-expanded={false}
-                >
-                  More
-                </button>
-              )}
+        {/* Live story: keep one at a time. Remove when it is over. */}
+        <section className="sd-news sd-news-wide" aria-labelledby="sd-live-title">
+          <img className="sd-news-map" src={`${BASE}/home/bengaluru-wards.svg`} alt="" width={1000} height={979} decoding="async" />
+          <div className="sd-news-copy">
+            <p className="sd-news-tag">Happening now · Bengaluru</p>
+            <h2 id="sd-live-title">Putting 9,008 booths on the ward map</h2>
+            <p className="sd-news-text">
+              Voters know their booth, but not their ward. Sarthak and the Nukkad team used public
+              data to place 7,400 booths. The other 1,608 are not placed yet.
+            </p>
+            <a className="sd-btn sd-btn-act sd-news-btn" href="/bengaluru-voter-list/">See the map</a>
+            <p className="sd-news-note">Estimates, not the official list</p>
           </div>
-          <p className="sd-muted sd-stories-count" role="status">
-            {list.length === 1 ? '1 story' : `${list.length} stories`}
+        </section>
+
+        <section className="sd-sec" aria-labelledby="sd-stories-did">
+          <h2 id="sd-stories-did">What people did</h2>
+          <StoryCard story={LEAD_STORY} lead />
+          <div className="sd-story-grid">
+            {DID_STORIES.map((s) => <StoryCard key={s.id} story={s} />)}
+          </div>
+        </section>
+
+        <section className="sd-sec" aria-labelledby="sd-stories-diy">
+          <h2 id="sd-stories-diy">Do it yourself</h2>
+          <article className="sd-story sd-story-lead sd-story-diy">
+            <img src={cover('street-check-phone.jpg')} alt="A phone showing the street check chat on WhatsApp" width={976} height={732} loading="lazy" decoding="async" />
+            <div className="sd-story-copy">
+              <h3>Check your street in 15 minutes</h3>
+              <p className="sd-story-sum">
+                Walk your street and report potholes, garbage or broken lights on WhatsApp. Your
+                check goes on the SamaajData map.
+              </p>
+              <p className="sd-story-actions">
+                <a className="sd-btn sd-btn-act" href={STREET_CHECK.whatsapp} target="_blank" rel="noopener noreferrer">Start on WhatsApp</a>
+                <a className="sd-linkbtn" href={STREET_CHECK.story} target="_blank" rel="noopener noreferrer">How street checks work ↗</a>
+              </p>
+              <p className="sd-story-by">Story by Ritika Gupta and Lalith</p>
+            </div>
+          </article>
+        </section>
+
+        <section className="sd-sec" aria-labelledby="sd-stories-why">
+          <h2 id="sd-stories-why">Understand a problem</h2>
+          <div className="sd-story-grid">
+            {PROBLEM_STORIES.map((s) => <StoryCard key={s.id} story={s} />)}
+          </div>
+          <p className="sd-small">
+            Full stories open on Terraso, where they were written. Images come from the stories
+            unless credited.
           </p>
         </section>
 
-        {featured ? (
-          <section className="sd-sec" aria-labelledby="sd-stories-featured">
-            <h2 id="sd-stories-featured" className="sd-vh">Featured story</h2>
-            <a
-              className="sd-story-featured"
-              href={featured.url}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {featured.image ? (
-                <img
-                  className="sd-story-featured-img"
-                  src={featured.image}
-                  alt=""
-                  loading="eager"
-                  width={720}
-                  height={405}
-                />
-              ) : null}
-              <span className="sd-story-featured-copy">
-                <span className="sd-story-meta">
-                  {topicLabel(featured.topic)}
-                  {' · '}
-                  {featured.place}
-                </span>
-                <span className="sd-story-featured-title">{featured.title}</span>
-                <span className="sd-story-sum">{featured.summary}</span>
-                <span className="sd-story-go">Read the story</span>
-              </span>
-            </a>
-          </section>
-        ) : null}
-
-        <section className="sd-sec" aria-labelledby="sd-stories-list-title">
-          <h2 id="sd-stories-list-title" className={rest.length ? undefined : 'sd-vh'}>
-            {rest.length ? 'More stories' : 'Story list'}
-          </h2>
-          {list.length === 0 ? (
-            <p className="sd-muted">No story matches. Try another topic.</p>
-          ) : rest.length === 0 ? (
-            <p className="sd-muted sd-stories-only-one">That is the only story in this topic.</p>
-          ) : (
-            <ul className="sd-story-list">
-              {rest.map((s) => (
-                <li key={s.id}>
-                  <a
-                    className="sd-story-row"
-                    href={s.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {s.image ? (
-                      <img
-                        className="sd-story-thumb"
-                        src={s.image}
-                        alt=""
-                        loading="lazy"
-                        width={112}
-                        height={84}
-                      />
-                    ) : null}
-                    <span className="sd-story-copy">
-                      <span className="sd-story-meta">
-                        {topicLabel(s.topic)}
-                        {' · '}
-                        {s.place}
-                      </span>
-                      <span className="sd-story-title">{s.title}</span>
-                      <span className="sd-story-sum">{s.summary}</span>
-                    </span>
-                    <span className="sd-story-go">Read the story</span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="sd-small">
-            Stories open on Terraso, where they were written.
-          </p>
+        <section className="sd-first">
+          <h2>Did you fix something where you live?</h2>
+          <p>Tell us the problem, what you did and what changed. Add a photo if you can.</p>
+          <a className="sd-btn sd-btn-act sd-news-btn" href="mailto:hello@samaajdata.org?subject=My%20story%20for%20SamaajData">
+            Send your story
+          </a>
         </section>
 
         <footer className="sd-foot">

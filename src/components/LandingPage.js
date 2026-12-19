@@ -184,6 +184,7 @@ export default function LandingPage({ onExplore, onCompare, onOpenMap, onData, o
       </header>
 
       <main id="sd-content" className="sd-page">
+        <div className="sd-hero-grid">
         <section className="sd-hero" aria-labelledby="sd-hero-title">
           <h1 id="sd-hero-title" className="sd-display">What is your neighbourhood really like?</h1>
           <p className="sd-lead">
@@ -234,6 +235,28 @@ export default function LandingPage({ onExplore, onCompare, onOpenMap, onData, o
           </p>
           {findErr ? <p className="sd-find-err" role="alert">{findErr}</p> : null}
         </section>
+
+        {/* News card: one story at a time. Remove when the story is over. */}
+        <section className="sd-news" aria-labelledby="sd-news-title">
+          <img
+            className="sd-news-map"
+            src={`${process.env.PUBLIC_URL || ''}/home/bengaluru-wards.svg`}
+            alt=""
+            width={1000}
+            height={979}
+            decoding="async"
+          />
+          <div className="sd-news-copy">
+            <p className="sd-news-tag">Bengaluru · In the news</p>
+            <h2 id="sd-news-title">Which ward is your booth in?</h2>
+            <p className="sd-news-text">
+              City elections are coming. Your voter list shows your booth, but not your ward.
+            </p>
+            <a className="sd-btn sd-btn-act sd-news-btn" href="/bengaluru-voter-list/">Find my ward</a>
+            <p className="sd-news-note">Our estimates, not the official list</p>
+          </div>
+        </section>
+        </div>
 
         <section className="sd-stats" aria-label="Coverage figures">
           {[

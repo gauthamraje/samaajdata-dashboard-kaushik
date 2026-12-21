@@ -30,6 +30,7 @@ const citizenTypeLabel = (type, issueConfig = {}) =>
   VIEW_TYPE_LABELS[type] || issueConfig[type]?.label || type;
 import AreaComparison from './AreaComparison';
 import CitySummaryCard from './CitySummaryCard';
+import { NukkadWardFactsGrid, NukkadWardSections } from './NukkadWardDetails';
 import API_BASE from '../config';
 import { isPlaceBucket, matchesDatasetFilters } from '../utils/placeIssueBuckets';
 
@@ -225,6 +226,18 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
   const [exploredRegion, setExploredRegion] = useState(null);
   const [placesList, setPlacesList] = useState(null); // { type, kind, items, total, truncated, loading, error }
   const [exploreQuery, setExploreQuery] = useState('');
+  const [openNukkadSection, setOpenNukkadSection] = useState(null);
+
+  useEffect(() => {
+    setOpenNukkadSection(null);
+  }, [selectedWard?.props?.id, selectedWard?.props?.ward_no]);
+
+  const handleOpenNukkadSection = (sec) => {
+    setOpenNukkadSection(sec);
+    setTimeout(() => {
+      document.getElementById(`nukkad-sec-${sec}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 60);
+  };
   const [exploreSearchBusy, setExploreSearchBusy] = useState(false);
   const [exploreSearchErr, setExploreSearchErr] = useState('');
 
@@ -700,16 +713,65 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                         )}
                       </div>
 
-                      {/* Datasets first — what you’re seeing on the map */}
+                      {/* Ward facts directly below Name of the Ward */}
+                      {!isAc && (
+                        <NukkadWardFactsGrid
+                          nukkadData={selectedWard.nukkadData}
+                          nukkadLoading={selectedWard.nukkadLoading}
+                          wardProps={p}
+                          onOpenSection={handleOpenNukkadSection}
+                        />
+                      )}
+
+                      {detailRows.length > 0 && (
+                        <dl className="flex flex-col gap-2">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059]">
+                            {isAc ? 'Constituency details' : 'Ward details'}
+                          </p>
+                          {detailRows.map(([label, value]) => (
+                            <div key={label} className="flex gap-3 text-sm">
+                              <dt className="w-28 shrink-0 text-[#4B5059]">{label}</dt>
+                              <dd className="text-[#16181D] font-medium min-w-0 break-words">{value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      )}
+
+                      {localities.length > 0 && (
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059] mb-1.5">Localities</p>
+                          <p className="text-sm text-[#33363C] leading-relaxed">
+                            {localities.slice(0, 8).join(' · ')}
+                            {localities.length > 8 ? ` · +${localities.length - 8} more` : ''}
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Inline Nukkad sections (street checks, representatives, schools, services, booths) */}
+                      {!isAc && (
+                        <NukkadWardSections
+                          nukkadData={selectedWard.nukkadData}
+                          openSection={openNukkadSection}
+                          onToggleSection={(sec) => setOpenNukkadSection((prev) => (prev === sec ? null : sec))}
+                        />
+                      )}
+
+                      {/* SamaajData records in this ward */}
                       {selectedWard.loading ? (
-                        <div className="flex items-center justify-center py-8">
+                        <div className="flex items-center justify-center py-6">
                           <Loader2 className="w-5 h-5 animate-spin text-[#4B5059]" />
                         </div>
                       ) : (
                         <>
-                          <div className="flex flex-col gap-1">
-                            <h3 className="text-sm font-semibold text-[#16181D]">{countsLabel}</h3>
-                            <p className="text-sm text-[#4B5059]">{countsBlurb}</p>
+                          <div className="flex items-center justify-between gap-2 pt-1">
+                            <div className="flex flex-col gap-0.5 min-w-0">
+                              <h3 className="text-sm font-semibold text-[#16181D]">{countsLabel}</h3>
+                              <p className="text-xs text-[#4B5059]">{countsBlurb}</p>
+                            </div>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-semibold shrink-0">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+                              SamaajData
+                            </span>
                           </div>
                           <div className="flex flex-col" ref={challengesRef}>
                             {Object.entries(selectedWard.typeCounts || {})
@@ -721,7 +783,7 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                                 return (
                                   <div
                                     key={type}
-                                    className={`w-full flex items-center gap-3 py-3 ${
+                                    className={`w-full flex items-center gap-3 py-2.5 ${
                                       index > 0 ? 'border-t border-[#E8E5DE]' : ''
                                     }`}
                                   >
@@ -764,15 +826,6 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                             No active citizens mapped here yet.
                           </p>
                         )}
-                        {!isAc && typeof onOpenWardNukkad === 'function' && (
-                          <button
-                            type="button"
-                            onClick={() => onOpenWardNukkad()}
-                            className="w-full min-h-[44px] rounded-lg border border-[#DCD9D2] bg-white text-[#16181D] font-semibold text-sm hover:bg-[#F1EFEA] active:scale-[0.98] transition-all"
-                          >
-                            More ward info on Nukkad
-                          </button>
-                        )}
                         {isAc && p.mla_affidavit && (
                           <a
                             href={p.mla_affidavit}
@@ -785,34 +838,8 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                         )}
                       </div>
 
-                      <div className="w-full h-px bg-[#E8E5DE]" />
-
-                      {detailRows.length > 0 && (
-                        <dl className="flex flex-col gap-2">
-                          <p className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059]">
-                            {isAc ? 'Constituency facts' : 'Ward facts'}
-                          </p>
-                          {detailRows.map(([label, value]) => (
-                            <div key={label} className="flex gap-3 text-sm">
-                              <dt className="w-28 shrink-0 text-[#4B5059]">{label}</dt>
-                              <dd className="text-[#16181D] font-medium min-w-0 break-words">{value}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                      )}
-
-                      {localities.length > 0 && (
-                        <div>
-                          <p className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059] mb-1.5">Localities</p>
-                          <p className="text-sm text-[#33363C] leading-relaxed">
-                            {localities.slice(0, 8).join(' · ')}
-                            {localities.length > 8 ? ` · +${localities.length - 8} more` : ''}
-                          </p>
-                        </div>
-                      )}
-
                       <p className="text-[10px] text-[#9C978D] leading-relaxed">
-                        Counts use the boundary’s map box (approx). Exact polygon filter needs a later server endpoint.
+                        SamaajData counts use the boundary’s map box (approx). Nukkad ward data is matched to the ward.
                       </p>
                     </>
                   );

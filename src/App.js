@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import API_BASE from './config';
+import API_BASE, { nukkadWardApiUrl, nukkadSearchApiUrl } from './config';
 import { isPlaceBucket, categoryFromFacets, matchesDatasetFilters } from './utils/placeIssueBuckets';
 
 // MapLibre tile templates must be absolute. Same-origin API_BASE '' becomes a root-relative
@@ -73,6 +73,7 @@ import NukkadWardOverlay from './components/NukkadWardOverlay';
 import CommunityNearbySheet from './components/CommunityNearbySheet';
 import FirstVisitIntro, { hasSeenIntro } from './components/FirstVisitIntro';
 import ActiveNinjasPanel from './components/ActiveNinjasPanel';
+import { NukkadBadge } from './components/NukkadLogo';
 import {
   INDIA_VIEW,
   INDIA_FIT_BOUNDS,
@@ -694,39 +695,77 @@ export default function App() {
     }
   }, [selectedIssue, isMobile]);
 
+  const runCombinedSearch = async (query) => {
+    const [nukkadRes, nomRes] = await Promise.allSettled([
+      fetch(nukkadSearchApiUrl(query, 5)).then((r) => (r.ok ? r.json() : { results: [] })),
+      fetch(buildNominatimSearchUrl(query, selectedCity, { limit: 5 }), {
+        headers: { Accept: 'application/json' },
+      }).then((r) => (r.ok ? r.json() : [])),
+    ]);
+    const wardHits =
+      nukkadRes.status === 'fulfilled' && Array.isArray(nukkadRes.value?.results)
+        ? nukkadRes.value.results.map((w) => ({
+            ...w,
+            isNukkadWard: true,
+            display_name: `${w.label} (Ward ${w.wardNo}) · ${w.cityName}, ${w.state}`,
+          }))
+        : [];
+    const nomHits = nomRes.status === 'fulfilled' && Array.isArray(nomRes.value) ? nomRes.value : [];
+    return [...wardHits, ...nomHits];
+  };
+
   const handleSearchInput = (e) => {
     const query = e.target.value;
     setSearchQuery(query);
 
     if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
 
-    if (query.length > 2) {
+    if (query.trim().length > 1) {
       setIsSearching(true);
       setShowSearchDropdown(true);
       searchTimeoutRef.current = setTimeout(async () => {
         try {
-          const res = await fetch(buildNominatimSearchUrl(query, selectedCity, { limit: 5 }), {
-            headers: { Accept: 'application/json' },
-          });
-          const data = await res.json();
+          const data = await runCombinedSearch(query.trim());
           setSearchResults(data || []);
         } catch (err) {
           console.error("Geocoding failed", err);
         } finally {
           setIsSearching(false);
         }
-      }, 500);
+      }, 350);
     } else {
       setSearchResults([]);
       setShowSearchDropdown(false);
     }
   };
 
-  const handleSelectLocation = (result) => {
-    const lat = parseFloat(result.lat);
-    const lon = parseFloat(result.lon);
+  const handleSearchKeyDown = async (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (searchResults.length > 0) {
+      handleSelectLocation(searchResults[0]);
+      return;
+    }
+    const q = searchQuery.trim();
+    if (q.length < 2) return;
+    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+    setIsSearching(true);
+    try {
+      const data = await runCombinedSearch(q);
+      setSearchResults(data);
+      if (data.length > 0) handleSelectLocation(data[0]);
+    } catch (err) {
+      console.error("Search submit failed", err);
+    } finally {
+      setIsSearching(false);
+    }
+  };
 
-    setSearchQuery(result.display_name);
+  const handleSelectLocation = async (result) => {
+    const lat = parseFloat(result.lat);
+    const lon = parseFloat(result.lon ?? result.lng);
+
+    setSearchQuery(result.isNukkadWard ? `${result.label} · ${result.cityName}` : result.display_name);
     setShowSearchDropdown(false);
 
     const map = mapInstance.current;
@@ -734,6 +773,25 @@ export default function App() {
 
     const gen = ++densitySettleGenRef.current;
     const isCancelled = () => densitySettleGenRef.current !== gen;
+
+    if (result.isNukkadWard && Array.isArray(result.bbox) && result.bbox.length === 4) {
+      const [west, south, east, north] = result.bbox;
+      map.fitBounds([[west, south], [east, north]], { padding: 72, maxZoom: 15, duration: 1200 });
+      try {
+        await syncBoundaries(map, {
+          mode: boundaryMode === 'off' ? 'wards' : boundaryMode,
+          preferredCityId: result.cityId || cityIdForLabel(selectedCity?.name),
+        });
+        const feature = await findWardFeatureAt(lon, lat, {
+          map,
+          preferredCityId: result.cityId || cityIdForLabel(selectedCity?.name),
+        });
+        if (feature && !isComparingRef.current) {
+          await selectBoundaryFeatureRef.current?.('ward', feature);
+        }
+      } catch (_) { /* ignore */ }
+      return;
+    }
 
     // Prefer Nominatim place bbox; fall back to default start zoom
     if (Array.isArray(result.boundingbox) && result.boundingbox.length === 4) {
@@ -866,9 +924,17 @@ export default function App() {
     setLocateCompareError('');
 
     try {
-      const counts = await fetchApproxCountsForGeometry(geometry);
+      const bbox = featureBbox(geometry);
+      const centerLng = bbox ? (bbox.west + bbox.east) / 2 : null;
+      const centerLat = bbox ? (bbox.south + bbox.north) / 2 : null;
+      const [counts, nukkadData] = await Promise.all([
+        fetchApproxCountsForGeometry(geometry),
+        Number.isFinite(centerLat) && Number.isFinite(centerLng)
+          ? fetch(nukkadWardApiUrl(centerLat, centerLng)).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+          : Promise.resolve(null),
+      ]);
       if (gen !== compareWardCountsGenRef.current) return;
-      const ready = { ...draft, ...counts, loading: false };
+      const ready = { ...draft, ...counts, nukkadData, loading: false };
       if (slot === 'A') {
         setCompareWardA(ready);
         compareWardARef.current = ready;
@@ -998,13 +1064,22 @@ export default function App() {
     );
   };
 
-  /** Table-first Compare: search a place → resolve ward under that point. */
+  /** Table-first Compare: search a ward/place → resolve ward under that point. */
   const searchCompareWardPlace = async (query) => {
     const q = String(query || '').trim();
     if (q.length < 2) return;
     setLocateCompareError('');
     setLocateCompareBusy(true);
     try {
+      const nRes = await fetch(nukkadSearchApiUrl(q, 1)).catch(() => null);
+      if (nRes?.ok) {
+        const nData = await nRes.json().catch(() => null);
+        const wHit = Array.isArray(nData?.results) && nData.results[0];
+        if (wHit && Number.isFinite(wHit.lng) && Number.isFinite(wHit.lat)) {
+          await assignCompareWardAtLngLat(wHit.lng, wHit.lat);
+          return;
+        }
+      }
       const res = await fetch(buildNominatimSearchUrl(q, selectedCity, { limit: 1 }), {
         headers: { Accept: 'application/json' },
       });
@@ -1064,6 +1139,8 @@ export default function App() {
       centerLat,
       centerLng,
       nukkadUrl,
+      nukkadData: null,
+      nukkadLoading: kind !== 'assembly',
       loading: true,
       citizensLoading: true,
       citizensTotal: 0,
@@ -1073,23 +1150,33 @@ export default function App() {
 
     if (!bbox) {
       if (gen === boundarySelectGenRef.current) {
-        setSelectedWard((prev) => (prev ? { ...prev, loading: false, citizensLoading: false } : null));
+        setSelectedWard((prev) => (prev ? { ...prev, loading: false, citizensLoading: false, nukkadLoading: false } : null));
       }
       return;
     }
 
     try {
-      const [boundsRes, ninjasRes] = await Promise.all([
+      const [boundsRes, ninjasRes, nukkadRes] = await Promise.all([
         fetch(
           `${API_BASE}/api/tiles/bounds?west=${bbox.west}&south=${bbox.south}&east=${bbox.east}&north=${bbox.north}`
         ),
         fetch(
           `${API_BASE}/api/tiles/ninjas/viewport?west=${bbox.west}&south=${bbox.south}&east=${bbox.east}&north=${bbox.north}`
         ),
+        kind !== 'assembly' && Number.isFinite(centerLat) && Number.isFinite(centerLng)
+          ? fetch(nukkadWardApiUrl(centerLat, centerLng)).catch(() => null)
+          : Promise.resolve(null),
       ]);
       if (!boundsRes.ok) throw new Error('bounds failed');
       const data = await boundsRes.json();
       if (gen !== boundarySelectGenRef.current) return;
+
+      let nukkadData = null;
+      if (nukkadRes && nukkadRes.ok) {
+        try {
+          nukkadData = await nukkadRes.json();
+        } catch (_) { /* ignore */ }
+      }
 
       const typeCounts = {};
       Object.entries(data.counts || {}).forEach(([type, count]) => {
@@ -1122,6 +1209,8 @@ export default function App() {
         centerLat,
         centerLng,
         nukkadUrl,
+        nukkadData,
+        nukkadLoading: false,
         loading: false,
         citizensLoading: false,
         citizensTotal,
@@ -1131,7 +1220,7 @@ export default function App() {
     } catch (err) {
       console.error('Boundary bounds counts failed', err);
       if (gen !== boundarySelectGenRef.current) return;
-      setSelectedWard((prev) => (prev ? { ...prev, loading: false, citizensLoading: false } : null));
+      setSelectedWard((prev) => (prev ? { ...prev, loading: false, citizensLoading: false, nukkadLoading: false } : null));
     }
   };
 
@@ -2916,12 +3005,13 @@ export default function App() {
                   ref={searchInputRef}
                   value={searchQuery}
                   onChange={handleSearchInput}
+                  onKeyDown={handleSearchKeyDown}
                   onFocus={() => { if (searchResults.length > 0) setShowSearchDropdown(true) }}
                   onBlur={() => setTimeout(() => setShowSearchDropdown(false), 200)}
                   placeholder={
                     selectedCity?.name && selectedCity.name !== 'India'
-                      ? `Search near ${selectedCity.name}`
-                      : 'Search a place in India'
+                      ? `Search a ward or place near ${selectedCity.name}`
+                      : 'Search a ward or place in India'
                   }
                   className="w-full h-full bg-transparent pl-10 pr-4 text-base text-[#16181D] focus:outline-none placeholder:text-[#4B5059]"
                   style={{ fontSize: 16 }}
@@ -2943,11 +3033,23 @@ export default function App() {
                   {searchResults.map((res, idx) => (
                     <div
                       key={idx}
-                      onClick={() => handleSelectLocation(res)}
-                      className="px-4 py-2.5 hover:bg-[#F1EFEA] cursor-pointer flex flex-col gap-0.5 border-b border-[#E8E5DE] last:border-0 transition-colors"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        handleSelectLocation(res);
+                      }}
+                      className="px-4 py-2.5 hover:bg-[#F1EFEA] cursor-pointer flex items-center justify-between gap-2 border-b border-[#E8E5DE] last:border-0 transition-colors"
                     >
-                      <span className="text-[13px] font-medium text-[#16181D] truncate">{res.display_name.split(',')[0]}</span>
-                      <span className="text-[11px] text-[#4B5059] truncate">{res.display_name.split(',').slice(1).join(',')}</span>
+                      <div className="flex flex-col gap-0.5 min-w-0">
+                        <span className="text-[13px] font-medium text-[#16181D] truncate">
+                          {res.isNukkadWard ? `${res.label} (Ward ${res.wardNo})` : res.display_name.split(',')[0]}
+                        </span>
+                        <span className="text-[11px] text-[#4B5059] truncate">
+                          {res.isNukkadWard
+                            ? [res.cityName, res.state, res.areas?.slice(0, 2).join(', ')].filter(Boolean).join(' · ')
+                            : res.display_name.split(',').slice(1).join(',')}
+                        </span>
+                      </div>
+                      {res.isNukkadWard && <NukkadBadge size="xs" />}
                     </div>
                   ))}
                 </motion.div>

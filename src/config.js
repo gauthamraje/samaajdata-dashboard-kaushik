@@ -54,4 +54,20 @@ export function nukkadWardUrl(lat, lng) {
   return `${NUKKAD_WARD_BASE}?${params.toString()}`;
 }
 
+export function nukkadWardApiUrl(lat, lng) {
+  const params = new URLSearchParams({
+    lat: String(lat),
+    lng: String(lng),
+  });
+  return `${API_BASE}/api/nukkad/ward?${params.toString()}`;
+}
+
+export function nukkadSearchApiUrl(query, limit = 5) {
+  const params = new URLSearchParams({
+    q: String(query),
+    limit: String(limit),
+  });
+  return `${API_BASE}/api/nukkad/search?${params.toString()}`;
+}
+
 export default API_BASE;

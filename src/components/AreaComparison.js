@@ -2,9 +2,10 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   ArrowLeft, Activity, School, Hospital, AlertTriangle, Lightbulb, MapPin,
-  Navigation, Loader2, X, ClipboardCheck, Trash2, Droplet, Search,
+  Navigation, Loader2, X, ClipboardCheck, Trash2, Droplet, Search, Building2, Vote, Wind
 } from 'lucide-react';
 import { wardDisplayName } from '../geo/boundaries';
+import { NukkadBadge } from './NukkadLogo';
 
 const fmt = (n) => {
   if (n === null || n === undefined) return '—';
@@ -46,24 +47,24 @@ const WARD_COMPARE_ROWS = [
   { key: 'toilets', label: 'Public toilets', icon: MapPin, types: ['Toilets', 'Public Toilets'] },
 ];
 
-const MetricRow = ({ label, valueA, valueB, icon: Icon }) => {
+const MetricRow = ({ label, valueA, valueB, icon: Icon, suffix = '', maxOverride = null }) => {
   const aMissing = valueA === null || valueA === undefined;
   const bMissing = valueB === null || valueB === undefined;
   const numA = aMissing ? 0 : Number(valueA);
   const numB = bMissing ? 0 : Number(valueB);
-  const max = Math.max(numA, numB, 1);
+  const max = maxOverride || Math.max(numA, numB, 1);
   const pA = aMissing ? 0 : Math.min(100, (numA / max) * 100);
   const pB = bMissing ? 0 : Math.min(100, (numB / max) * 100);
 
   return (
     <div className="flex flex-col gap-1.5 w-full">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-mono text-[#33363C] w-14 text-left">{aMissing ? '—' : fmt(numA)}</span>
+        <span className="text-xs font-mono text-[#33363C] w-16 text-left">{aMissing ? '—' : `${fmt(numA)}${suffix}`}</span>
         <div className="flex items-center gap-1.5 min-w-0">
           {Icon && <Icon className="w-3 h-3 text-[#4B5059] shrink-0" />}
           <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest text-center truncate">{label}</span>
         </div>
-        <span className="text-xs font-mono text-[#33363C] w-14 text-right">{bMissing ? '—' : fmt(numB)}</span>
+        <span className="text-xs font-mono text-[#33363C] w-16 text-right">{bMissing ? '—' : `${fmt(numB)}${suffix}`}</span>
       </div>
       <div className="flex items-center gap-1 w-full h-1.5">
         <div className="flex-1 h-full bg-[#F1EFEA] rounded-l-full overflow-hidden flex justify-end">
@@ -99,11 +100,14 @@ const emptyMetrics = {
   },
 };
 
-function WardSlotCard({ slot, ward, onClear, onOpenNukkad, colorClass }) {
+function WardSlotCard({ slot, ward, onClear, colorClass }) {
   const p = ward?.props || {};
+  const nd = ward?.nukkadData?.found ? ward.nukkadData : null;
   const name = ward ? wardDisplayName(p) : null;
-  const hasKm = p.km2 != null && p.km2 !== '';
-  const hasPop = p.pop2011 != null && p.pop2011 !== '';
+  const hasKm = (nd?.ward?.km2 ?? p.km2) != null && (nd?.ward?.km2 ?? p.km2) !== '';
+  const hasPop = (nd?.ward?.pop ?? p.pop2011) != null && (nd?.ward?.pop ?? p.pop2011) !== '';
+  const kmVal = nd?.ward?.km2 ?? p.km2;
+  const popVal = nd?.ward?.pop ?? p.pop2011;
   return (
     <div className="rounded-xl border border-[#DCD9D2] bg-white p-4 flex flex-col gap-2 min-h-[7.5rem]">
       <div className="flex items-center justify-between gap-2">
@@ -132,15 +136,33 @@ function WardSlotCard({ slot, ward, onClear, onOpenNukkad, colorClass }) {
               <div className="rounded-lg bg-[#F6F5F2] px-2.5 py-2">
                 <p className="text-[9px] font-bold uppercase tracking-widest text-[#4B5059]">Area</p>
                 <p className="text-sm font-semibold text-[#16181D] tabular-nums mt-0.5">
-                  {hasKm ? `${Number(p.km2).toLocaleString('en-IN')} km²` : '—'}
+                  {hasKm ? `${Number(kmVal).toLocaleString('en-IN')} km²` : '—'}
                 </p>
               </div>
               <div className="rounded-lg bg-[#F6F5F2] px-2.5 py-2">
                 <p className="text-[9px] font-bold uppercase tracking-widest text-[#4B5059]">Pop (2011)</p>
                 <p className="text-sm font-semibold text-[#16181D] tabular-nums mt-0.5">
-                  {hasPop ? Number(p.pop2011).toLocaleString('en-IN') : '—'}
+                  {hasPop ? Number(popVal).toLocaleString('en-IN') : '—'}
                 </p>
               </div>
+            </div>
+          )}
+          {nd && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <NukkadBadge size="xs" />
+              {nd.score?.score != null && (
+                <span className="px-1.5 py-0.5 rounded bg-[#F6F5F2] border border-[#E8E5DE] text-[10px] font-semibold text-[#16181D]">
+                  Score {nd.score.score}/100
+                </span>
+              )}
+              {nd.air && (
+                <span
+                  className="px-1.5 py-0.5 rounded text-[10px] font-bold"
+                  style={{ backgroundColor: nd.air.color, color: nd.air.ink }}
+                >
+                  AQI {nd.air.aqi}
+                </span>
+              )}
             </div>
           )}
           {ward.loading && (
@@ -150,17 +172,8 @@ function WardSlotCard({ slot, ward, onClear, onOpenNukkad, colorClass }) {
           )}
           {!ward.loading && (
             <p className="text-[11px] text-[#33363C] font-medium">
-              {fmt(ward.total || 0)} records nearby (approx)
+              {fmt(ward.total || 0)} SamaajData records nearby
             </p>
-          )}
-          {typeof onOpenNukkad === 'function' && (
-            <button
-              type="button"
-              onClick={onOpenNukkad}
-              className="mt-1 text-left text-[11px] font-semibold text-[#C2410C] hover:underline"
-            >
-              More on Nukkad
-            </button>
           )}
         </>
       ) : (
@@ -197,12 +210,36 @@ export default function AreaComparison({
 }) {
   const isWards = compareMode === 'wards';
   const [placeQuery, setPlaceQuery] = useState('');
+  const [normMode, setNormMode] = useState('total'); // 'total' | 'per10k'
   const cmA = regionAData?.compareMetrics || emptyMetrics;
   const cmB = regionBData?.compareMetrics || emptyMetrics;
   const mA = cmA.metrics || emptyMetrics.metrics;
   const mB = cmB.metrics || emptyMetrics.metrics;
 
   const loading = Boolean(regionAData?.compareLoading || regionBData?.compareLoading);
+
+  const ndA = compareWardA?.nukkadData?.found ? compareWardA.nukkadData : null;
+  const ndB = compareWardB?.nukkadData?.found ? compareWardB.nukkadData : null;
+  const popA = ndA?.ward?.pop ?? compareWardA?.props?.pop2011 ?? null;
+  const popB = ndB?.ward?.pop ?? compareWardB?.props?.pop2011 ?? null;
+  const canNorm = Boolean(popA || popB);
+  const mode = canNorm ? normMode : 'total';
+  const suf = mode === 'per10k' ? '/10k' : '';
+  const norm = (val, pop) => {
+    if (val === null || val === undefined) return null;
+    if (mode !== 'per10k') return val;
+    if (!pop || pop <= 0) return null;
+    return Number(((Number(val) / pop) * 10000).toFixed(1));
+  };
+  const findRate = (nd, rx) => {
+    if (!nd) return null;
+    for (const tp of nd.citizenChecks?.topics || []) {
+      for (const l of tp.lines || []) {
+        if (rx.test(l.say || '')) return Math.round((l.wardShare || 0) * 100);
+      }
+    }
+    return null;
+  };
 
   const areaRows = [
     { key: 'schools', label: 'Schools (Operational)', icon: School, a: metricValue(mA.schools_operational), b: metricValue(mB.schools_operational) },
@@ -214,9 +251,16 @@ export default function AreaComparison({
 
   const wardRows = WARD_COMPARE_ROWS.map((row) => ({
     ...row,
-    a: sumTypes(compareWardA?.typeCounts, row.types),
-    b: sumTypes(compareWardB?.typeCounts, row.types),
+    a: norm(sumTypes(compareWardA?.typeCounts, row.types), popA),
+    b: norm(sumTypes(compareWardB?.typeCounts, row.types), popB),
   })).filter((row) => row.a != null || row.b != null);
+
+  const auditRows = [
+    { label: 'Streets with potholes', a: findRate(ndA, /pothole/i), b: findRate(ndB, /pothole/i) },
+    { label: 'Garbage blackspots', a: findRate(ndA, /black spot/i), b: findRate(ndB, /black spot/i) },
+    { label: 'No / broken footpath', a: findRate(ndA, /footpath/i), b: findRate(ndB, /footpath/i) },
+    { label: 'Flooding when it rains', a: findRate(ndA, /flood/i), b: findRate(ndB, /flood/i) },
+  ].filter((r) => r.a !== null || r.b !== null);
 
   const anyAreaData = areaRows.some((r) => r.a !== null || r.b !== null);
   const nextSlot = !compareWardA ? 'A' : !compareWardB ? 'B' : null;
@@ -236,13 +280,31 @@ export default function AreaComparison({
 
   const wardScorecard = (compareWardA || compareWardB) ? (
     <div className="flex flex-col gap-4 pt-2 border-t border-[#E8E5DE]">
-      <div className="flex justify-between items-center px-1">
+      <div className="flex justify-between items-center px-1 gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <div className="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0" />
           <span className="text-[10px] font-bold text-[#4B5059] tracking-widest uppercase truncate">
             {compareWardA ? wardDisplayName(compareWardA.props || {}) : 'Ward A'}
           </span>
         </div>
+        {canNorm && (
+          <div className="flex items-center rounded-full border border-[#DCD9D2] bg-white p-0.5 text-[10px] font-semibold shrink-0">
+            <button
+              type="button"
+              onClick={() => setNormMode('total')}
+              className={`px-2 py-0.5 rounded-full transition-colors ${mode === 'total' ? 'bg-[#16181D] text-white' : 'text-[#4B5059]'}`}
+            >
+              Totals
+            </button>
+            <button
+              type="button"
+              onClick={() => setNormMode('per10k')}
+              className={`px-2 py-0.5 rounded-full transition-colors ${mode === 'per10k' ? 'bg-[#16181D] text-white' : 'text-[#4B5059]'}`}
+            >
+              Per 10k
+            </button>
+          </div>
+        )}
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-[10px] font-bold text-[#4B5059] tracking-widest uppercase truncate text-right">
             {compareWardB ? wardDisplayName(compareWardB.props || {}) : 'Ward B'}
@@ -250,9 +312,62 @@ export default function AreaComparison({
           <div className="w-2.5 h-2.5 rounded-full bg-purple-500 shrink-0" />
         </div>
       </div>
-      <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest">
-        Nearby (approx)
-      </span>
+
+      {/* Nukkad Ward Facts */}
+      {(ndA || ndB) && (
+        <div className="flex flex-col gap-3.5 pt-2 border-t border-[#E8E5DE]">
+          <div className="flex items-center justify-between">
+            <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest">Ward facts</span>
+            <NukkadBadge size="xs" />
+          </div>
+          <MetricRow label="Ward Score (/100)" valueA={ndA?.score?.score ?? null} valueB={ndB?.score?.score ?? null} maxOverride={100} />
+          <div className="flex items-center justify-between gap-2">
+            <div className="w-24 text-left">
+              {ndA?.air ? (
+                <span className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold" style={{ backgroundColor: ndA.air.color, color: ndA.air.ink }}>
+                  {ndA.air.aqi} {ndA.air.band}
+                </span>
+              ) : <span className="text-xs text-[#4B5059]">—</span>}
+            </div>
+            <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest flex items-center gap-1">
+              <Wind className="w-3 h-3" /> Air Today
+            </span>
+            <div className="w-24 text-right">
+              {ndB?.air ? (
+                <span className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold" style={{ backgroundColor: ndB.air.color, color: ndB.air.ink }}>
+                  {ndB.air.aqi} {ndB.air.band}
+                </span>
+              ) : <span className="text-xs text-[#4B5059]">—</span>}
+            </div>
+          </div>
+          <MetricRow label="Schools (UDISE+)" icon={School} valueA={ndA ? norm(ndA.schools?.count ?? 0, popA) : null} valueB={ndB ? norm(ndB.schools?.count ?? 0, popB) : null} suffix={suf} />
+          <MetricRow label="Everyday Services" icon={Building2} valueA={ndA ? norm(ndA.services?.total ?? 0, popA) : null} valueB={ndB ? norm(ndB.services?.total ?? 0, popB) : null} suffix={suf} />
+          <MetricRow label="Polling Booths" icon={Vote} valueA={ndA ? norm(ndA.pollingBooths?.count ?? 0, popA) : null} valueB={ndB ? norm(ndB.pollingBooths?.count ?? 0, popB) : null} suffix={suf} />
+        </div>
+      )}
+
+      {/* Nukkad Street Audit Rates */}
+      {auditRows.length > 0 && (
+        <div className="flex flex-col gap-3.5 pt-2 border-t border-[#E8E5DE]">
+          <div className="flex items-center justify-between">
+            <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest">Street audit rates</span>
+            <NukkadBadge size="xs" />
+          </div>
+          {auditRows.map((r) => (
+            <MetricRow key={r.label} label={r.label} valueA={r.a} valueB={r.b} suffix="%" maxOverride={100} />
+          ))}
+        </div>
+      )}
+
+      <div className="flex items-center justify-between pt-2 border-t border-[#E8E5DE]">
+        <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest">
+          SamaajData nearby (approx)
+        </span>
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-semibold">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+          SamaajData
+        </span>
+      </div>
       {wardRows.length === 0 && !(compareWardA?.loading || compareWardB?.loading) && (
         <p className="text-xs text-[#4B5059]">
           No schools, health centres, or street checks in these ward areas yet — try another city or zoom in.
@@ -265,8 +380,35 @@ export default function AreaComparison({
           valueA={row.a}
           valueB={row.b}
           icon={row.icon}
+          suffix={suf}
         />
       ))}
+
+      {(ndA || ndB) && (
+        <div className="flex flex-col gap-2 pt-2 border-t border-[#E8E5DE]">
+          <div className="flex items-center justify-between">
+            <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest">Representation</span>
+            <NukkadBadge size="xs" />
+          </div>
+          <div className="grid grid-cols-2 gap-2 text-[11px]">
+            {[ndA, ndB].map((nd, idx) => {
+              const cllr = nd?.representatives?.councillor;
+              const mla = nd?.representatives?.mla;
+              return (
+                <div key={idx} className="p-2.5 rounded-lg bg-white border border-[#DCD9D2] flex flex-col gap-0.5">
+                  <span className={`text-[9px] font-bold uppercase ${idx === 0 ? 'text-blue-600' : 'text-purple-600'}`}>
+                    {idx === 0 ? 'Ward A' : 'Ward B'}
+                  </span>
+                  <p className="text-[#16181D] font-medium truncate">
+                    {cllr ? `Cllr: ${cllr.name}` : nd ? 'No elected council' : '—'}
+                  </p>
+                  {mla && <p className="text-[#4B5059] truncate">MLA: {mla.name}</p>}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <p className="text-[10px] text-[#9C978D] leading-relaxed">
         Counts use each ward’s map box (approx). Street checks are citizen street audits (not the raw “Multi” label).
       </p>

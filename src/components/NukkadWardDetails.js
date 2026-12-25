@@ -4,8 +4,31 @@ import {
   ShieldCheck, Vote, AlertCircle, CheckCircle2, XCircle, Compass, Loader2
 } from 'lucide-react';
 import { NukkadBadge } from './NukkadLogo';
+import { OaqBadge } from './OaqLogo';
 
 const fmtNum = (n) => (n == null || Number.isNaN(Number(n)) ? '—' : Number(n).toLocaleString('en-IN'));
+
+export function pickWardAir(nukkadData, oaqAir) {
+  const oaq = oaqAir || (nukkadData?.found ? nukkadData.oaqAir : null) || null;
+  if (oaq && oaq.aqi != null) return { air: oaq, isOaq: true };
+  const nukkadAir = nukkadData?.found ? nukkadData.air : null;
+  if (nukkadAir && nukkadAir.aqi != null) return { air: nukkadAir, isOaq: false };
+  return { air: null, isOaq: false };
+}
+
+function formatReadTime(iso) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: 'Asia/Kolkata',
+  });
+}
 
 function SectionAccordion({ title, summary, open, onToggle, icon: Icon, id, children }) {
   return (
@@ -42,10 +65,13 @@ function SectionAccordion({ title, summary, open, onToggle, icon: Icon, id, chil
 export function NukkadWardFactsGrid({
   nukkadData,
   nukkadLoading,
+  oaqAir = null,
   wardProps = {},
   onOpenSection,
 }) {
-  if (nukkadLoading && !nukkadData) {
+  const { air, isOaq } = pickWardAir(nukkadData, oaqAir);
+
+  if (nukkadLoading && !nukkadData && !air) {
     return (
       <div className="rounded-xl border border-[#DCD9D2] bg-white p-3.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs text-[#4B5059]">
@@ -59,7 +85,6 @@ export function NukkadWardFactsGrid({
 
   const w = nukkadData?.found ? nukkadData.ward : null;
   const score = nukkadData?.found ? nukkadData.score : null;
-  const air = nukkadData?.found ? nukkadData.air : null;
   const schools = nukkadData?.found ? nukkadData.schools : null;
   const services = nukkadData?.found ? nukkadData.services : null;
   const pollingBooths = nukkadData?.found ? nukkadData.pollingBooths : null;
@@ -68,15 +93,26 @@ export function NukkadWardFactsGrid({
   const km2 = w?.km2 ?? (wardProps.km2 != null && wardProps.km2 !== '' ? wardProps.km2 : null);
   const pop = w?.pop ?? (wardProps.pop2011 != null && wardProps.pop2011 !== '' ? wardProps.pop2011 : null);
 
-  if (!nukkadData?.found && km2 == null && pop == null) {
+  if (!nukkadData?.found && !air && km2 == null && pop == null) {
     return null;
   }
+
+  const airSubline = air
+    ? air.coverage === 'in_ward'
+      ? `In ward · ${air.stationCount > 1 ? `${air.stationCount} sensors` : air.stationName}`
+      : air.coverage === 'in_area'
+        ? `In area · ${air.stationCount} sensors`
+        : `${air.distanceKm} km · ${air.stationName}`
+    : null;
 
   return (
     <div className="rounded-xl border border-[#DCD9D2] bg-white p-3.5 flex flex-col gap-2.5">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059]">Ward facts</span>
-        <NukkadBadge size="xs" href={nukkadData?.nukkadWardUrl} />
+        <div className="flex items-center gap-1.5">
+          {isOaq && <OaqBadge size="xs" />}
+          {nukkadData?.found && <NukkadBadge size="xs" href={nukkadData?.nukkadWardUrl} />}
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
@@ -117,9 +153,17 @@ export function NukkadWardFactsGrid({
         </div>
 
         {/* Air Today */}
-        <div className="p-2.5 rounded-lg bg-[#F6F5F2] border border-[#E8E5DE] flex flex-col justify-between gap-0.5">
-          <span className="text-[9px] font-bold uppercase tracking-widest text-[#4B5059] flex items-center gap-1">
-            <Wind className="w-3 h-3" /> Air Today
+        <button
+          type="button"
+          onClick={() => air && onOpenSection?.('air')}
+          disabled={!air}
+          className={`p-2.5 rounded-lg bg-[#F6F5F2] border border-[#E8E5DE] text-left flex flex-col justify-between gap-0.5 transition-colors ${
+            air ? 'hover:border-[#9C978D] cursor-pointer' : 'cursor-default'
+          }`}
+        >
+          <span className="text-[9px] font-bold uppercase tracking-widest text-[#4B5059] flex items-center justify-between gap-1 w-full">
+            <span className="flex items-center gap-1"><Wind className="w-3 h-3" /> Air Today</span>
+            {isOaq && <span className="text-[8px] font-bold text-[#0F766E]">OAQ</span>}
           </span>
           {air ? (
             <>
@@ -132,17 +176,17 @@ export function NukkadWardFactsGrid({
                 </span>
                 <span className="text-xs font-semibold text-[#16181D] truncate">{air.band}</span>
               </div>
-              <p className="text-[10px] text-[#4B5059] truncate" title={air.stationName}>
-                {air.distanceKm} km · {air.stationName}
+              <p className="text-[10px] text-[#4B5059] truncate w-full" title={air.stationName}>
+                {airSubline}
               </p>
             </>
           ) : (
             <>
-              <span className="text-xs font-medium text-[#4B5059]">No CPCB data</span>
-              <p className="text-[10px] text-[#9C978D] truncate">No active station</p>
+              <span className="text-xs font-medium text-[#4B5059]">No air data</span>
+              <p className="text-[10px] text-[#9C978D] truncate">No monitor within 15 km</p>
             </>
           )}
-        </div>
+        </button>
 
         {/* Schools */}
         <button
@@ -189,6 +233,149 @@ export function NukkadWardFactsGrid({
           </p>
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Inline ward-level Air Quality card powered by NOTF OAQ (with Nukkad CPCB fallback).
+ */
+export function OaqAirQualityCard({ oaqAir = null, nukkadAir = null, loading = false }) {
+  if (loading && !oaqAir && !nukkadAir) {
+    return (
+      <div id="nukkad-sec-air" className="rounded-xl border border-[#DCD9D2] bg-white p-3.5 flex items-center justify-between gap-2 scroll-mt-4">
+        <div className="flex items-center gap-2 text-xs text-[#4B5059]">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          <span>Loading air quality…</span>
+        </div>
+        <OaqBadge size="xs" />
+      </div>
+    );
+  }
+
+  const isOaq = Boolean(oaqAir && oaqAir.aqi != null);
+  const air = isOaq ? oaqAir : (nukkadAir && nukkadAir.aqi != null ? nukkadAir : null);
+  if (!air) return null;
+
+  const p = air.pollutants || {};
+  const w = air.weather || {};
+  const metricPills = [
+    p.pm25 != null && { label: 'PM2.5', value: `${p.pm25} µg/m³` },
+    p.pm10 != null && { label: 'PM10', value: `${p.pm10} µg/m³` },
+    p.no2 != null && { label: 'NO₂', value: `${p.no2} µg/m³` },
+    p.so2 != null && { label: 'SO₂', value: `${p.so2} µg/m³` },
+    p.o3 != null && { label: 'O₃', value: `${p.o3} µg/m³` },
+    p.co != null && { label: 'CO', value: `${p.co} mg/m³` },
+    w.temp != null && { label: 'Temp', value: `${w.temp}°C` },
+    w.humid != null && { label: 'Humidity', value: `${w.humid}%` },
+  ].filter(Boolean);
+
+  const readLabel = formatReadTime(air.readAt) || air.updated || null;
+  const coverageText =
+    air.coverage === 'in_ward'
+      ? `In this ward · ${air.stationCount} ${air.stationCount === 1 ? 'monitor' : 'monitors'}`
+      : air.coverage === 'in_area'
+        ? `In this area · ${air.stationCount} ${air.stationCount === 1 ? 'monitor' : 'monitors'}`
+        : `Nearest monitor · ${air.distanceKm} km`;
+
+  return (
+    <div id="nukkad-sec-air" className="rounded-xl border border-[#DCD9D2] bg-white p-3.5 flex flex-col gap-2.5 scroll-mt-4">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-[#4B5059] flex items-center gap-1.5">
+          <Wind className="w-3.5 h-3.5 text-[#0F766E]" />
+          Air quality
+        </span>
+        {isOaq ? (
+          <OaqBadge size="xs" href={air.sourceUrl || 'https://oaq.notf.in/'} />
+        ) : (
+          <NukkadBadge size="xs" />
+        )}
+      </div>
+
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span
+            className="px-2.5 py-1.5 rounded-lg text-base font-bold leading-none tabular-nums shrink-0"
+            style={{ backgroundColor: air.color, color: air.ink }}
+          >
+            {air.aqi}
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-sm font-semibold text-[#16181D]">{air.band}</span>
+              {air.lead && (
+                <span className="text-[10px] text-[#4B5059]">· Lead: {air.lead}</span>
+              )}
+            </div>
+            {air.advice && (
+              <p className="text-[11px] text-[#4B5059] leading-snug mt-0.5">{air.advice}</p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+        <span
+          className={`px-2 py-0.5 rounded-full font-semibold ${
+            air.coverage === 'in_ward' || air.coverage === 'in_area'
+              ? 'bg-[#F0FDFA] text-[#0F766E] border border-[#99F6E4]'
+              : 'bg-[#F6F5F2] text-[#4B5059] border border-[#E8E5DE]'
+          }`}
+        >
+          {coverageText}
+        </span>
+        {air.minAqi != null && air.maxAqi != null && air.minAqi !== air.maxAqi && (
+          <span className="px-2 py-0.5 rounded-full bg-[#F6F5F2] text-[#4B5059] border border-[#E8E5DE]">
+            Range {air.minAqi}–{air.maxAqi}
+          </span>
+        )}
+        {readLabel && (
+          <span className="text-[#4B5059]">
+            {readLabel}{air.stale ? ' (older reading)' : ''}
+          </span>
+        )}
+      </div>
+
+      {metricPills.length > 0 && (
+        <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+          {metricPills.map((m) => (
+            <div key={m.label} className="px-2 py-1.5 rounded-lg bg-[#F6F5F2] border border-[#E8E5DE]">
+              <p className="text-[9px] font-bold uppercase tracking-wider text-[#4B5059]">{m.label}</p>
+              <p className="text-xs font-semibold text-[#16181D] tabular-nums mt-0.5">{m.value}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {Array.isArray(air.stations) && air.stations.length > 0 && (
+        <details open={air.stations.length <= 2} className="rounded-lg border border-[#E8E5DE] bg-[#F6F5F2]">
+          <summary className="px-3 py-2 text-[11px] font-semibold text-[#16181D] cursor-pointer select-none">
+            Monitors used ({air.stations.length})
+          </summary>
+          <ul className="px-3 pb-2.5 pt-1 flex flex-col gap-1.5 border-t border-[#E8E5DE]">
+            {air.stations.slice(0, 5).map((st, idx) => (
+              <li
+                key={`${st.id || st.name}-${idx}`}
+                className="flex items-center justify-between gap-2 text-[11px] py-1 border-b border-[#E8E5DE] last:border-0 last:pb-0"
+              >
+                <div className="min-w-0">
+                  <p className="font-medium text-[#16181D] truncate">{st.name}</p>
+                  <p className="text-[10px] text-[#4B5059] truncate">
+                    {st.providerLabel} · {st.inWard ? 'In ward' : `${st.distanceKm} km`}
+                    {st.pm25 != null ? ` · PM2.5 ${st.pm25}` : ''}
+                  </p>
+                </div>
+                <span
+                  className="px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums shrink-0"
+                  style={{ backgroundColor: st.color, color: st.ink }}
+                >
+                  {st.aqi}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }

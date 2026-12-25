@@ -6,6 +6,7 @@ import {
   X, ChevronRight, ChevronDown, Mail, Share2, CheckCircle2, ExternalLink, Users,
   AlertTriangle, ShieldAlert, PackageSearch, PenTool, Check, ArrowLeft, Sparkles, MapPin, Info
 } from 'lucide-react';
+import { OaqBadge } from './OaqLogo';
 
 const FALLBACK_COLORS = ['#10b981', '#3b82f6', '#8b5cf6', '#f59e0b', '#ec4899', '#14b8a6', '#f97316', '#6366f1'];
 const fallbackColor = (name) => {
@@ -235,6 +236,9 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
               {partner}
             </div>
           )}
+          {selectedIssue.source === 'oaq' && !actionLevel && (
+            <OaqBadge size="xs" href={selectedIssue.sourceUrl || 'https://oaq.notf.in/'} />
+          )}
         </div>
         <button
           type="button"
@@ -268,6 +272,26 @@ export default function ActionEngine({ selectedIssue, closeCard, ISSUE_CONFIG, o
 
           {!actionLevel && isFacilityPanel && selectedIssue.subtitle && (
             <p className="text-xs text-[#4B5059] mb-2">{selectedIssue.subtitle}</p>
+          )}
+
+          {!actionLevel && selectedIssue.source === 'oaq' && selectedIssue.aqi != null && (
+            <div className="my-2 p-3 rounded-xl bg-[#F6F5F2] border border-[#DCD9D2] flex items-center gap-3">
+              <span
+                className="px-2.5 py-1.5 rounded-lg text-base font-bold leading-none tabular-nums shrink-0"
+                style={{ backgroundColor: selectedIssue.aqiColor || '#f2cf4a', color: selectedIssue.aqiInk || '#2b2200' }}
+              >
+                {selectedIssue.aqi}
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[#16181D]">
+                  {selectedIssue.aqiBand}
+                  {selectedIssue.aqiLead ? <span className="text-[#4B5059] font-normal"> · Lead: {selectedIssue.aqiLead}</span> : null}
+                </p>
+                {selectedIssue.aqiAdvice && (
+                  <p className="text-[11px] text-[#4B5059] leading-snug mt-0.5">{selectedIssue.aqiAdvice}</p>
+                )}
+              </div>
+            </div>
           )}
 
           {/* Location Block — only shown before action level is selected */}

@@ -6,6 +6,8 @@ import {
 } from 'lucide-react';
 import { wardDisplayName } from '../geo/boundaries';
 import { NukkadBadge } from './NukkadLogo';
+import { OaqBadge } from './OaqLogo';
+import { pickWardAir } from './NukkadWardDetails';
 
 const fmt = (n) => {
   if (n === null || n === undefined) return '—';
@@ -103,6 +105,7 @@ const emptyMetrics = {
 function WardSlotCard({ slot, ward, onClear, colorClass }) {
   const p = ward?.props || {};
   const nd = ward?.nukkadData?.found ? ward.nukkadData : null;
+  const { air: slotAir, isOaq: slotIsOaq } = pickWardAir(ward?.nukkadData, ward?.oaqAir);
   const name = ward ? wardDisplayName(p) : null;
   const hasKm = (nd?.ward?.km2 ?? p.km2) != null && (nd?.ward?.km2 ?? p.km2) !== '';
   const hasPop = (nd?.ward?.pop ?? p.pop2011) != null && (nd?.ward?.pop ?? p.pop2011) !== '';
@@ -147,20 +150,31 @@ function WardSlotCard({ slot, ward, onClear, colorClass }) {
               </div>
             </div>
           )}
-          {nd && (
+          {(nd || slotAir) && (
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              <NukkadBadge size="xs" />
-              {nd.score?.score != null && (
+              {nd && <NukkadBadge size="xs" />}
+              {nd?.score?.score != null && (
                 <span className="px-1.5 py-0.5 rounded bg-[#F6F5F2] border border-[#E8E5DE] text-[10px] font-semibold text-[#16181D]">
                   Score {nd.score.score}/100
                 </span>
               )}
-              {nd.air && (
+              {slotIsOaq && <OaqBadge size="xs" />}
+              {slotAir && (
                 <span
-                  className="px-1.5 py-0.5 rounded text-[10px] font-bold"
-                  style={{ backgroundColor: nd.air.color, color: nd.air.ink }}
+                  className="px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums"
+                  style={{ backgroundColor: slotAir.color, color: slotAir.ink }}
                 >
-                  AQI {nd.air.aqi}
+                  AQI {slotAir.aqi}
+                </span>
+              )}
+              {slotAir?.pollutants?.pm25 != null && (
+                <span className="text-[10px] text-[#4B5059] tabular-nums">
+                  PM2.5 {slotAir.pollutants.pm25}
+                </span>
+              )}
+              {slotAir && (
+                <span className="text-[10px] text-[#4B5059]">
+                  {slotAir.coverage === 'in_ward' ? 'in ward' : `${slotAir.distanceKm} km`}
                 </span>
               )}
             </div>
@@ -220,6 +234,11 @@ export default function AreaComparison({
 
   const ndA = compareWardA?.nukkadData?.found ? compareWardA.nukkadData : null;
   const ndB = compareWardB?.nukkadData?.found ? compareWardB.nukkadData : null;
+  const { air: wardAirA, isOaq: wardAirIsOaqA } = pickWardAir(compareWardA?.nukkadData, compareWardA?.oaqAir);
+  const { air: wardAirB, isOaq: wardAirIsOaqB } = pickWardAir(compareWardB?.nukkadData, compareWardB?.oaqAir);
+  const wardAirAnyOaq = wardAirIsOaqA || wardAirIsOaqB;
+  const areaAirA = regionAData?.oaqAir || null;
+  const areaAirB = regionBData?.oaqAir || null;
   const popA = ndA?.ward?.pop ?? compareWardA?.props?.pop2011 ?? null;
   const popB = ndB?.ward?.pop ?? compareWardB?.props?.pop2011 ?? null;
   const canNorm = Boolean(popA || popB);
@@ -313,6 +332,72 @@ export default function AreaComparison({
         </div>
       </div>
 
+      {/* Air quality (AQI) comparison — OAQ with Nukkad fallback */}
+      {(wardAirA || wardAirB) && (
+        <div className="flex flex-col gap-3.5 pt-2 border-t border-[#E8E5DE]">
+          <div className="flex items-center justify-between">
+            <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest flex items-center gap-1">
+              <Wind className="w-3 h-3 text-[#0F766E]" /> Air quality (AQI)
+            </span>
+            {wardAirAnyOaq ? <OaqBadge size="xs" /> : <NukkadBadge size="xs" />}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {[wardAirA, wardAirB].map((wa, idx) => (
+              <div key={idx} className="p-2.5 rounded-lg bg-white border border-[#DCD9D2] flex flex-col gap-1 min-w-0">
+                {wa ? (
+                  <>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="px-1.5 py-0.5 rounded text-xs font-bold tabular-nums"
+                        style={{ backgroundColor: wa.color, color: wa.ink }}
+                      >
+                        {wa.aqi}
+                      </span>
+                      <span className="text-xs font-semibold text-[#16181D] truncate">{wa.band}</span>
+                    </div>
+                    <p className="text-[10px] text-[#4B5059] truncate" title={wa.stationName}>
+                      {wa.coverage === 'in_ward'
+                        ? `In ward (${wa.stationCount})`
+                        : `${wa.distanceKm} km · ${wa.stationName}`}
+                    </p>
+                  </>
+                ) : (
+                  <span className="text-xs text-[#4B5059]">No air data</span>
+                )}
+              </div>
+            ))}
+          </div>
+          <MetricRow
+            label="Indian AQI"
+            icon={Wind}
+            valueA={wardAirA?.aqi ?? null}
+            valueB={wardAirB?.aqi ?? null}
+            maxOverride={Math.max(wardAirA?.aqi || 0, wardAirB?.aqi || 0, 150)}
+          />
+          {(wardAirA?.pollutants?.pm25 != null || wardAirB?.pollutants?.pm25 != null) && (
+            <MetricRow
+              label="PM2.5 (µg/m³)"
+              valueA={wardAirA?.pollutants?.pm25 ?? null}
+              valueB={wardAirB?.pollutants?.pm25 ?? null}
+            />
+          )}
+          {(wardAirA?.pollutants?.pm10 != null || wardAirB?.pollutants?.pm10 != null) && (
+            <MetricRow
+              label="PM10 (µg/m³)"
+              valueA={wardAirA?.pollutants?.pm10 ?? null}
+              valueB={wardAirB?.pollutants?.pm10 ?? null}
+            />
+          )}
+          {(wardAirA?.pollutants?.no2 != null || wardAirB?.pollutants?.no2 != null) && (
+            <MetricRow
+              label="NO₂ (µg/m³)"
+              valueA={wardAirA?.pollutants?.no2 ?? null}
+              valueB={wardAirB?.pollutants?.no2 ?? null}
+            />
+          )}
+        </div>
+      )}
+
       {/* Nukkad Ward Facts */}
       {(ndA || ndB) && (
         <div className="flex flex-col gap-3.5 pt-2 border-t border-[#E8E5DE]">
@@ -321,25 +406,6 @@ export default function AreaComparison({
             <NukkadBadge size="xs" />
           </div>
           <MetricRow label="Ward Score (/100)" valueA={ndA?.score?.score ?? null} valueB={ndB?.score?.score ?? null} maxOverride={100} />
-          <div className="flex items-center justify-between gap-2">
-            <div className="w-24 text-left">
-              {ndA?.air ? (
-                <span className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold" style={{ backgroundColor: ndA.air.color, color: ndA.air.ink }}>
-                  {ndA.air.aqi} {ndA.air.band}
-                </span>
-              ) : <span className="text-xs text-[#4B5059]">—</span>}
-            </div>
-            <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest flex items-center gap-1">
-              <Wind className="w-3 h-3" /> Air Today
-            </span>
-            <div className="w-24 text-right">
-              {ndB?.air ? (
-                <span className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold" style={{ backgroundColor: ndB.air.color, color: ndB.air.ink }}>
-                  {ndB.air.aqi} {ndB.air.band}
-                </span>
-              ) : <span className="text-xs text-[#4B5059]">—</span>}
-            </div>
-          </div>
           <MetricRow label="Schools (UDISE+)" icon={School} valueA={ndA ? norm(ndA.schools?.count ?? 0, popA) : null} valueB={ndB ? norm(ndB.schools?.count ?? 0, popB) : null} suffix={suf} />
           <MetricRow label="Everyday Services" icon={Building2} valueA={ndA ? norm(ndA.services?.total ?? 0, popA) : null} valueB={ndB ? norm(ndB.services?.total ?? 0, popB) : null} suffix={suf} />
           <MetricRow label="Polling Booths" icon={Vote} valueA={ndA ? norm(ndA.pollingBooths?.count ?? 0, popA) : null} valueB={ndB ? norm(ndB.pollingBooths?.count ?? 0, popB) : null} suffix={suf} />
@@ -660,6 +726,64 @@ export default function AreaComparison({
                 </p>
               </div>
             </div>
+
+            {(areaAirA || areaAirB) && (
+              <div className="flex flex-col gap-4 pt-2 border-t border-[#E8E5DE]">
+                <div className="flex items-center justify-between">
+                  <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest flex items-center gap-1">
+                    <Wind className="w-3 h-3 text-[#0F766E]" /> Air quality
+                  </span>
+                  <OaqBadge size="xs" />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {[areaAirA, areaAirB].map((aa, idx) => (
+                    <div key={idx} className="p-2.5 rounded-lg bg-white border border-[#DCD9D2] flex flex-col gap-1 min-w-0">
+                      {aa ? (
+                        <>
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="px-1.5 py-0.5 rounded text-xs font-bold tabular-nums"
+                              style={{ backgroundColor: aa.color, color: aa.ink }}
+                            >
+                              {aa.aqi}
+                            </span>
+                            <span className="text-xs font-semibold text-[#16181D] truncate">{aa.band}</span>
+                          </div>
+                          <p className="text-[10px] text-[#4B5059] truncate">
+                            {aa.coverage === 'in_area'
+                              ? `${aa.stationCount} ${aa.stationCount === 1 ? 'sensor' : 'sensors'} in area`
+                              : `${aa.distanceKm} km · ${aa.stationName}`}
+                          </p>
+                        </>
+                      ) : (
+                        <span className="text-xs text-[#4B5059]">No air data</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <MetricRow
+                  label="Indian AQI"
+                  icon={Wind}
+                  valueA={areaAirA?.aqi ?? null}
+                  valueB={areaAirB?.aqi ?? null}
+                  maxOverride={Math.max(areaAirA?.aqi || 0, areaAirB?.aqi || 0, 150)}
+                />
+                {(areaAirA?.pollutants?.pm25 != null || areaAirB?.pollutants?.pm25 != null) && (
+                  <MetricRow
+                    label="PM2.5 (µg/m³)"
+                    valueA={areaAirA?.pollutants?.pm25 ?? null}
+                    valueB={areaAirB?.pollutants?.pm25 ?? null}
+                  />
+                )}
+                {(areaAirA?.pollutants?.pm10 != null || areaAirB?.pollutants?.pm10 != null) && (
+                  <MetricRow
+                    label="PM10 (µg/m³)"
+                    valueA={areaAirA?.pollutants?.pm10 ?? null}
+                    valueB={areaAirB?.pollutants?.pm10 ?? null}
+                  />
+                )}
+              </div>
+            )}
 
             <div className="flex flex-col gap-5 pt-2 border-t border-[#E8E5DE]">
               <span className="text-[9px] font-bold text-[#4B5059] uppercase tracking-widest">Infrastructure</span>

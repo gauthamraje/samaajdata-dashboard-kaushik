@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import API_BASE, { nukkadWardApiUrl, nukkadSearchApiUrl } from './config';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import API_BASE, { nukkadWardApiUrl, nukkadSearchApiUrl, oaqWardApiUrl, oaqStationsApiUrl } from './config';
 import { isPlaceBucket, categoryFromFacets, matchesDatasetFilters } from './utils/placeIssueBuckets';
 
 // MapLibre tile templates must be absolute. Same-origin API_BASE '' becomes a root-relative
@@ -60,6 +60,7 @@ import {
   HeartPulse,
   Hexagon,
   BookOpen,
+  Wind,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import maplibregl from 'maplibre-gl';
@@ -105,6 +106,169 @@ const facetKey = (category, subcategory) => `${category}::${subcategory}`;
 const splitFacetKey = (key) => {
   const i = key.indexOf('::');
   return [key.slice(0, i), key.slice(i + 2)];
+};
+
+const OAQ_CATEGORY = 'Climate';
+const OAQ_SUBCATEGORY = 'Air Quality';
+const OAQ_FACET_KEY = facetKey(OAQ_CATEGORY, OAQ_SUBCATEGORY);
+
+const isOaqLayerVisible = (
+  datasetFilters = [],
+  activeFilters = [],
+  activeAreaActionFilter = 'All Categories',
+  activeAreaActionTypeFilter = 'All Types',
+  activeAreaTopicFilter = 'All Topics'
+) => {
+  if (datasetFilters.length === 0) {
+    const actionDomainFilters = activeFilters.filter((f) => SECONDARY_FILTERS.includes(f));
+    const effectiveActionCat = actionDomainFilters.length > 0 ? actionDomainFilters[0] : activeAreaActionFilter;
+    const isActionOnlyView =
+      effectiveActionCat !== 'All Categories' ||
+      activeAreaActionTypeFilter !== 'All Types' ||
+      activeAreaTopicFilter !== 'All Topics';
+    return !isActionOnlyView;
+  }
+  return (
+    datasetFilters.includes(facetKey(OAQ_CATEGORY, ALL_SUBCATEGORIES)) ||
+    datasetFilters.includes(OAQ_FACET_KEY)
+  );
+};
+
+const buildSamaajDatasetFilterParam = (datasetFilters = [], isActionOnlyView = false) => {
+  if (datasetFilters.length === 0) return isActionOnlyView ? 'none' : 'all';
+  const remaining = datasetFilters.filter((key) => key !== OAQ_FACET_KEY);
+  if (remaining.length === 0) return 'none';
+  return buildDatasetFilterParam(remaining);
+};
+
+const oaqBoundMaps = new WeakSet();
+
+const formatOaqStationAsIssue = (feature) => {
+  const p = feature?.properties || {};
+  const coords = feature?.geometry?.coordinates || [];
+  const lng = Number(coords[0]);
+  const lat = Number(coords[1]);
+  const fields = [];
+  const pushField = (key, label, value, unit = null, numeric = true) => {
+    if (value === null || value === undefined || value === '') return;
+    fields.push({ key, label, value: String(value), unit, role: numeric ? 'Metric' : 'Dimension', numeric });
+  };
+  pushField('pm25', 'PM2.5', p.pm25, 'µg/m³');
+  pushField('pm10', 'PM10', p.pm10, 'µg/m³');
+  pushField('no2', 'NO₂', p.no2, 'µg/m³');
+  pushField('so2', 'SO₂', p.so2, 'µg/m³');
+  pushField('o3', 'O₃', p.o3, 'µg/m³');
+  pushField('co', 'CO', p.co, 'mg/m³');
+  pushField('nh3', 'NH₃', p.nh3, 'µg/m³');
+  pushField('temp', 'Temperature', p.temp, '°C');
+  pushField('humid', 'Humidity', p.humid, '%');
+  pushField('type', 'Monitor type', p.type, null, false);
+
+  let dateStr = p.lastSeen || null;
+  if (p.lastSeen) {
+    const dt = new Date(p.lastSeen);
+    if (!Number.isNaN(dt.getTime())) {
+      dateStr = dt.toLocaleString('en-IN', {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+        timeZone: 'Asia/Kolkata',
+      });
+    }
+  }
+
+  return {
+    id: `oaq-${p.id || `${lat}-${lng}`}`,
+    source: 'oaq',
+    sourceUrl: 'https://oaq.notf.in/',
+    category: OAQ_CATEGORY,
+    subcategory: OAQ_SUBCATEGORY,
+    type: OAQ_SUBCATEGORY,
+    partner: p.providerLabel || 'OAQ',
+    lat: Number.isFinite(lat) ? lat : null,
+    lng: Number.isFinite(lng) ? lng : null,
+    heading: p.name || 'Air quality monitor',
+    title: p.name || 'Air quality monitor',
+    subtitle: [p.providerLabel, p.city].filter(Boolean).join(' · '),
+    date: dateStr,
+    aqi: p.aqi != null ? Number(p.aqi) : null,
+    aqiBand: p.band || null,
+    aqiColor: p.color || '#f2cf4a',
+    aqiInk: p.ink || '#2b2200',
+    aqiLead: p.lead || null,
+    aqiAdvice: p.advice || null,
+    fields,
+    dataset: {
+      title: 'NOTF Open Air Quality (OAQ)',
+      description: 'Live 15-minute air quality telemetry aggregated from CPCB CAAQMS, Google AirView+, OAQ Bengaluru, CSTEP Airnet, and Aurassure.',
+    },
+  };
+};
+
+const ensureOaqMapLayers = (map, onStationClick) => {
+  if (!map) return;
+  if (!map.getSource('oaq-monitors')) {
+    map.addSource('oaq-monitors', {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [] },
+    });
+  }
+  if (!map.getLayer('oaq-monitors-circle')) {
+    map.addLayer({
+      id: 'oaq-monitors-circle',
+      type: 'circle',
+      source: 'oaq-monitors',
+      layout: { visibility: 'none' },
+      paint: {
+        'circle-color': ['coalesce', ['get', 'color'], '#0F766E'],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 5, 8, 8, 12, 13, 15, 16],
+        'circle-stroke-color': '#ffffff',
+        'circle-stroke-width': 2,
+        'circle-opacity': 0.95,
+      },
+    });
+  }
+  if (!map.getLayer('oaq-monitors-label')) {
+    map.addLayer({
+      id: 'oaq-monitors-label',
+      type: 'symbol',
+      source: 'oaq-monitors',
+      layout: {
+        visibility: 'none',
+        'text-field': ['to-string', ['get', 'aqi']],
+        'text-font': ['Open Sans Bold', 'Arial Unicode MS Bold'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 8, 0, 10, 9.5, 12, 10.5, 15, 11.5],
+        'text-allow-overlap': true,
+        'text-ignore-placement': true,
+      },
+      paint: {
+        'text-color': ['coalesce', ['get', 'ink'], '#16181D'],
+      },
+    });
+  }
+  if (!oaqBoundMaps.has(map)) {
+    oaqBoundMaps.add(map);
+    const handleClick = (e) => {
+      const f = e.features?.[0];
+      if (!f) return;
+      if (e.originalEvent) e.originalEvent.cancelBubble = true;
+      onStationClick?.(f);
+    };
+    const pointerIn = () => {
+      map.getCanvas().style.cursor = 'pointer';
+    };
+    const pointerOut = () => {
+      map.getCanvas().style.cursor = '';
+    };
+    map.on('click', 'oaq-monitors-circle', handleClick);
+    map.on('click', 'oaq-monitors-label', handleClick);
+    map.on('mouseenter', 'oaq-monitors-circle', pointerIn);
+    map.on('mouseleave', 'oaq-monitors-circle', pointerOut);
+    map.on('mouseenter', 'oaq-monitors-label', pointerIn);
+    map.on('mouseleave', 'oaq-monitors-label', pointerOut);
+  }
 };
 /** Citizen-facing default layers: schools, health, street-audit-style infrastructure. */
 const buildCitizenDefaultFilters = (categories = []) => {
@@ -177,6 +341,7 @@ const ISSUE_CONFIG = {
   'Climate': { icon: Cloud, color: '#10b981' },
   'Trees': { icon: TreePine, color: '#10b981' },
   'Rainfall': { icon: CloudRain, color: '#38bdf8' },
+  'Air Quality': { icon: Wind, color: '#0F766E', label: 'Air quality (OAQ)' },
 
   'Education': { icon: School, color: '#2563eb' },
   'Schools': { icon: School, color: '#2563eb' },
@@ -474,6 +639,9 @@ export default function App() {
   const [viewportCounts, setViewportCounts] = useState({});
   const [datasetFilters, setDatasetFilters] = useState([]);
   const [filterTree, setFilterTree] = useState({ version: 0, total: 0, hasActions: false, categories: [] });
+  const [oaqStations, setOaqStations] = useState({ type: 'FeatureCollection', features: [] });
+  const oaqStationsRef = useRef({ type: 'FeatureCollection', features: [] });
+  oaqStationsRef.current = oaqStations;
   const [datasetDropdownOpen, setDatasetDropdownOpen] = useState(false);
   const [datasetSearch, setDatasetSearch] = useState('');
   const [expandedCategories, setExpandedCategories] = useState([]);
@@ -927,14 +1095,17 @@ export default function App() {
       const bbox = featureBbox(geometry);
       const centerLng = bbox ? (bbox.west + bbox.east) / 2 : null;
       const centerLat = bbox ? (bbox.south + bbox.north) / 2 : null;
-      const [counts, nukkadData] = await Promise.all([
+      const [counts, nukkadData, oaqResp] = await Promise.all([
         fetchApproxCountsForGeometry(geometry),
         Number.isFinite(centerLat) && Number.isFinite(centerLng)
           ? fetch(nukkadWardApiUrl(centerLat, centerLng)).then((r) => (r.ok ? r.json() : null)).catch(() => null)
           : Promise.resolve(null),
+        Number.isFinite(centerLat) && Number.isFinite(centerLng)
+          ? fetch(oaqWardApiUrl({ lat: centerLat, lng: centerLng, bbox })).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+          : Promise.resolve(null),
       ]);
       if (gen !== compareWardCountsGenRef.current) return;
-      const ready = { ...draft, ...counts, nukkadData, loading: false };
+      const ready = { ...draft, ...counts, nukkadData, oaqAir: nukkadData?.oaqAir || oaqResp?.air || null, loading: false };
       if (slot === 'A') {
         setCompareWardA(ready);
         compareWardARef.current = ready;
@@ -1141,6 +1312,8 @@ export default function App() {
       nukkadUrl,
       nukkadData: null,
       nukkadLoading: kind !== 'assembly',
+      oaqAir: null,
+      oaqLoading: true,
       loading: true,
       citizensLoading: true,
       citizensTotal: 0,
@@ -1150,13 +1323,13 @@ export default function App() {
 
     if (!bbox) {
       if (gen === boundarySelectGenRef.current) {
-        setSelectedWard((prev) => (prev ? { ...prev, loading: false, citizensLoading: false, nukkadLoading: false } : null));
+        setSelectedWard((prev) => (prev ? { ...prev, loading: false, citizensLoading: false, nukkadLoading: false, oaqLoading: false } : null));
       }
       return;
     }
 
     try {
-      const [boundsRes, ninjasRes, nukkadRes] = await Promise.all([
+      const [boundsRes, ninjasRes, nukkadRes, oaqRes] = await Promise.all([
         fetch(
           `${API_BASE}/api/tiles/bounds?west=${bbox.west}&south=${bbox.south}&east=${bbox.east}&north=${bbox.north}`
         ),
@@ -1165,6 +1338,9 @@ export default function App() {
         ),
         kind !== 'assembly' && Number.isFinite(centerLat) && Number.isFinite(centerLng)
           ? fetch(nukkadWardApiUrl(centerLat, centerLng)).catch(() => null)
+          : Promise.resolve(null),
+        Number.isFinite(centerLat) && Number.isFinite(centerLng)
+          ? fetch(oaqWardApiUrl({ lat: centerLat, lng: centerLng, bbox })).catch(() => null)
           : Promise.resolve(null),
       ]);
       if (!boundsRes.ok) throw new Error('bounds failed');
@@ -1175,6 +1351,14 @@ export default function App() {
       if (nukkadRes && nukkadRes.ok) {
         try {
           nukkadData = await nukkadRes.json();
+        } catch (_) { /* ignore */ }
+      }
+
+      let fetchedOaqAir = null;
+      if (oaqRes && oaqRes.ok) {
+        try {
+          const oaqJson = await oaqRes.json();
+          fetchedOaqAir = oaqJson?.air || null;
         } catch (_) { /* ignore */ }
       }
 
@@ -1211,6 +1395,8 @@ export default function App() {
         nukkadUrl,
         nukkadData,
         nukkadLoading: false,
+        oaqAir: nukkadData?.oaqAir || fetchedOaqAir || null,
+        oaqLoading: false,
         loading: false,
         citizensLoading: false,
         citizensTotal,
@@ -1220,7 +1406,7 @@ export default function App() {
     } catch (err) {
       console.error('Boundary bounds counts failed', err);
       if (gen !== boundarySelectGenRef.current) return;
-      setSelectedWard((prev) => (prev ? { ...prev, loading: false, citizensLoading: false, nukkadLoading: false } : null));
+      setSelectedWard((prev) => (prev ? { ...prev, loading: false, citizensLoading: false, nukkadLoading: false, oaqLoading: false } : null));
     }
   };
 
@@ -1509,6 +1695,57 @@ export default function App() {
     const timer = setInterval(loadFilterTree, 60000);
     return () => { cancelled = true; clearInterval(timer); };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadOaqStations = async () => {
+      try {
+        const res = await fetch(oaqStationsApiUrl());
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && data && Array.isArray(data.features)) {
+          setOaqStations(data);
+        }
+      } catch (err) {
+        console.warn('[SamaajData] Failed to load OAQ stations:', err);
+      }
+    };
+    loadOaqStations();
+    const timer = setInterval(loadOaqStations, 600000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, []);
+
+  const mergedFilterTree = useMemo(() => {
+    const oaqCount = oaqStations.features.length;
+    if (!oaqCount) return filterTree;
+    const categories = (filterTree.categories || []).map((c) => ({
+      ...c,
+      subcategories: Array.isArray(c.subcategories) ? [...c.subcategories] : [],
+    }));
+    const idx = categories.findIndex((c) => c.name === OAQ_CATEGORY);
+    if (idx >= 0) {
+      const existing = categories[idx];
+      const hasSub = existing.subcategories.some((s) => s.name === OAQ_SUBCATEGORY);
+      categories[idx] = {
+        ...existing,
+        count: (Number(existing.count) || 0) + oaqCount,
+        subcategories: hasSub
+          ? existing.subcategories.map((s) => (s.name === OAQ_SUBCATEGORY ? { ...s, count: oaqCount } : s))
+          : [...existing.subcategories, { name: OAQ_SUBCATEGORY, count: oaqCount }],
+      };
+    } else {
+      categories.push({
+        name: OAQ_CATEGORY,
+        count: oaqCount,
+        subcategories: [{ name: OAQ_SUBCATEGORY, count: oaqCount }],
+      });
+    }
+    return {
+      ...filterTree,
+      total: (Number(filterTree.total) || 0) + oaqCount,
+      categories,
+    };
+  }, [filterTree, oaqStations.features.length]);
 
   // Drop stale selections; on first tree load apply citizen defaults (schools, health, street infra).
   useEffect(() => {
@@ -1917,6 +2154,17 @@ export default function App() {
         ensureWardPickLayer(mapInstance.current);
         ensureBoundaryLayers(mapInstance.current, { beforeId: 'clusters-shadow' });
         ensureWardSelectedLayers(mapInstance.current, { beforeId: 'clusters-shadow' });
+        ensureOaqMapLayers(mapInstance.current, (feature) => {
+          setSelectedIssue(formatOaqStationAsIssue(feature));
+          setActiveTab('problem');
+          if (isMobileRef.current) setMobilePanelOpen(true);
+        });
+        if (mapInstance.current.getSource('oaq-monitors') && oaqStationsRef.current?.features?.length) {
+          mapInstance.current.getSource('oaq-monitors').setData(oaqStationsRef.current);
+          const initVis = isOaqLayerVisible(datasetFilters, activeFilters, activeAreaActionFilter, activeAreaActionTypeFilter, activeAreaTopicFilter) ? 'visible' : 'none';
+          if (mapInstance.current.getLayer('oaq-monitors-circle')) mapInstance.current.setLayoutProperty('oaq-monitors-circle', 'visibility', initVis);
+          if (mapInstance.current.getLayer('oaq-monitors-label')) mapInstance.current.setLayoutProperty('oaq-monitors-label', 'visibility', initVis);
+        }
         syncBoundaries(mapInstance.current, {
           mode: 'wards',
           preferredCityId: cityIdForLabel(selectedCity?.name) || pendingCityFitRef.current,
@@ -1956,6 +2204,10 @@ export default function App() {
           wardClickBoundRef.current = true;
           ensureCompareWardLayers(mapInstance.current, { beforeId: 'clusters-shadow' });
           const onBoundaryClick = (kind) => (e) => {
+            const oaqHitLayers = ['oaq-monitors-circle', 'oaq-monitors-label'].filter((id) => mapInstance.current?.getLayer(id));
+            if (oaqHitLayers.length && mapInstance.current.queryRenderedFeatures(e.point, { layers: oaqHitLayers }).length > 0) {
+              return;
+            }
             const feature = e.features?.[0];
             if (!feature?.geometry) return;
             if (e.originalEvent) e.originalEvent.cancelBubble = true;
@@ -2084,9 +2336,7 @@ export default function App() {
       activeAreaActionTypeFilter !== 'All Types' ||
       activeAreaTopicFilter !== 'All Topics'
     );
-    const filtersParam = datasetFilters.length > 0
-      ? buildDatasetFilterParam(datasetFilters)
-      : isActionOnlyView ? 'none' : 'all';
+    const filtersParam = buildSamaajDatasetFilterParam(datasetFilters, isActionOnlyView);
 
     const categoryQs = (filtersParam === 'all' || filtersParam === 'none')
       ? filtersParam
@@ -2468,6 +2718,11 @@ export default function App() {
 
         ensureWardPickLayer(mapInstance2.current);
         ensureBoundaryLayers(mapInstance2.current, { beforeId: 'clusters-shadow-2' });
+        ensureOaqMapLayers(mapInstance2.current, (feature) => {
+          setSelectedIssue(formatOaqStationAsIssue(feature));
+          setActiveTab('problem');
+          if (isMobileRef.current) setMobilePanelOpen(true);
+        });
         syncBoundaries(mapInstance2.current, {
           mode: 'wards',
           preferredCityId: cityIdForLabel(selectedCity?.name),
@@ -2556,9 +2811,7 @@ export default function App() {
       activeAreaActionTypeFilter !== 'All Types' ||
       activeAreaTopicFilter !== 'All Topics'
     );
-    const filtersParam = datasetFilters.length > 0
-      ? buildDatasetFilterParam(datasetFilters)
-      : isActionOnlyView ? 'none' : 'all';
+    const filtersParam = buildSamaajDatasetFilterParam(datasetFilters, isActionOnlyView);
 
     const categoryQs = (filtersParam === 'all' || filtersParam === 'none')
       ? filtersParam
@@ -2573,6 +2826,32 @@ export default function App() {
     source.setTiles([newTilesUrl]);
 
   }, [activeFilters, datasetFilters, filterTree.version, activeAreaActionFilter, activeAreaActionTypeFilter, activeAreaTopicFilter, verificationFilters, mapStyleReadyEpoch]);
+
+  // Sync OAQ air quality monitors layer & visibility on Map 1 and Map 2
+  useEffect(() => {
+    const visible = isOaqLayerVisible(
+      datasetFilters,
+      activeFilters,
+      activeAreaActionFilter,
+      activeAreaActionTypeFilter,
+      activeAreaTopicFilter
+    );
+    const vis = visible ? 'visible' : 'none';
+    const syncMapOaq = (map) => {
+      if (!map || !map.getStyle() || !map.getSource('samaaj_points')) return;
+      ensureOaqMapLayers(map, (feature) => {
+        setSelectedIssue(formatOaqStationAsIssue(feature));
+        setActiveTab('problem');
+        if (isMobileRef.current) setMobilePanelOpen(true);
+      });
+      const src = map.getSource('oaq-monitors');
+      if (src) src.setData(oaqStations);
+      if (map.getLayer('oaq-monitors-circle')) map.setLayoutProperty('oaq-monitors-circle', 'visibility', vis);
+      if (map.getLayer('oaq-monitors-label')) map.setLayoutProperty('oaq-monitors-label', 'visibility', vis);
+    };
+    syncMapOaq(mapInstance.current);
+    syncMapOaq(mapInstance2.current);
+  }, [oaqStations, datasetFilters, activeFilters, activeAreaActionFilter, activeAreaActionTypeFilter, activeAreaTopicFilter, mapStyleReadyEpoch, dualMapCompare]);
 
   // Centralized Context Syncing (Ninjas & Area Issues)
   useEffect(() => {
@@ -2649,16 +2928,38 @@ export default function App() {
             });
           }
 
+          const oaqInView = (oaqStationsRef.current?.features || []).reduce((acc, f) => {
+            const coords = f?.geometry?.coordinates;
+            if (!coords) return acc;
+            const [lon, lat] = coords;
+            return lon >= w && lon <= e && lat >= s && lat <= n ? acc + 1 : acc;
+          }, 0);
+          if (oaqInView > 0) {
+            visibleIssuesMap.set('oaq-viewport-agg', {
+              id: 'oaq-viewport-agg',
+              category: OAQ_CATEGORY,
+              subcategory: OAQ_SUBCATEGORY,
+              type: OAQ_SUBCATEGORY,
+              count: oaqInView,
+            });
+          }
+
           // Compare Areas scorecard (bbox metrics); dual-map / areas mode only
           let compareMetrics = null;
+          let oaqAir = null;
           let compareLoading = false;
           if (dualMapCompare) {
             compareLoading = true;
             try {
-              const mRes = await fetch(
-                `${API_BASE}/api/compare/metrics?west=${w}&south=${s}&east=${e}&north=${n}`
-              );
+              const [mRes, oaqRes] = await Promise.all([
+                fetch(`${API_BASE}/api/compare/metrics?west=${w}&south=${s}&east=${e}&north=${n}`),
+                fetch(oaqWardApiUrl({ lat: (s + n) / 2, lng: (w + e) / 2, bbox: { west: w, south: s, east: e, north: n } })).catch(() => null),
+              ]);
               if (mRes.ok) compareMetrics = await mRes.json();
+              if (oaqRes?.ok) {
+                const oaqJson = await oaqRes.json().catch(() => null);
+                oaqAir = oaqJson?.air || null;
+              }
             } catch (mErr) {
               console.error('Compare metrics error:', mErr);
             } finally {
@@ -2673,6 +2974,7 @@ export default function App() {
             total: data.total || 0,
             filters: data.filters || { categories: [], actionTypes: [], topics: [] },
             compareMetrics,
+            oaqAir,
             compareLoading
           };
 
@@ -2684,7 +2986,9 @@ export default function App() {
             setActiveAreaActions(regionState.actions);
             setActiveActionFiltersList(regionState.filters);
             // Per-dataset counts in view, shown next to each entry in the dataset filter
-            setViewportCounts(data.facets || {});
+            const nextFacets = { ...(data.facets || {}) };
+            if (oaqInView > 0) nextFacets[OAQ_FACET_KEY] = oaqInView;
+            setViewportCounts(nextFacets);
 
             // Active Ninjas — privacy-safe viewport list (no names/coords in the response)
             setActiveNinjasLoading(true);
@@ -2813,6 +3117,8 @@ export default function App() {
       'clusters',
       'clusters-2',
       'spider-points-layer',
+      'oaq-monitors-circle',
+      'oaq-monitors-label',
       'unclustered-point',
       'unclustered-action-symbol',
       'unclustered-action-symbol-2',
@@ -3251,6 +3557,18 @@ export default function App() {
                     setNukkadOverlay({ lat, lng, mode: 'pin', url });
                   }}
                   onIssueSelect={async (id) => {
+                    if (String(id).startsWith('oaq-')) {
+                      const rawId = String(id).slice(4);
+                      const hit = (oaqStationsRef.current?.features || []).find(
+                        (f) => String(f?.properties?.id || '') === rawId
+                      );
+                      if (hit) {
+                        setSelectedIssue(formatOaqStationAsIssue(hit));
+                        setActiveTab('problem');
+                        if (isMobileRef.current) setMobilePanelOpen(true);
+                        return;
+                      }
+                    }
                     setActiveTab('problem');
                     try {
                       const response = await fetch(`${API_BASE}/api/point/${id}`);
@@ -3697,7 +4015,7 @@ export default function App() {
                           Choose what appears on the map. Tap a row to turn it on or off.
                         </p>
                       )}
-                      {filterTree.categories
+                      {mergedFilterTree.categories
                         .filter(cat => {
                           const q = datasetSearch.trim().toLowerCase();
                           return !q || cat.name.toLowerCase().includes(q) ||
@@ -3768,7 +4086,7 @@ export default function App() {
                             </div>
                           );
                         })}
-                      {filterTree.categories.length === 0 && (
+                      {mergedFilterTree.categories.length === 0 && (
                         <p className="px-4 py-3 text-xs text-[#4B5059] italic">No datasets on the map yet</p>
                       )}
 

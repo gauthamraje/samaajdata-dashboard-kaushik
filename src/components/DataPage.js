@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import API_BASE, { MCP_URL, claudeAskUrl } from '../config';
+import API_BASE, { MCP_URL, claudeAskUrl, oaqProvidersApiUrl } from '../config';
 import { GEO_BASE } from '../geo/boundaries';
 import BrandMark from './BrandMark';
 
@@ -35,7 +35,7 @@ const PLAIN_CAT = {
   Education: 'Schools',
   Health: 'Health centres',
   Water: 'Water at home',
-  Climate: 'Trees and rain',
+  Climate: 'Trees, rain & air quality',
   'Agriculture & Rural Development': 'Farming and rural',
 };
 
@@ -50,6 +50,7 @@ const PLAIN_TYPE = {
   'Water Quality': 'Household water checks',
   Trees: 'Trees',
   Rainfall: 'Rain gauges',
+  'Air Quality': 'Air quality monitors (OAQ)',
   'Irrigation & Water': 'Test data (to be removed)',
   Toilets: 'Public toilets',
   'Household Audit': 'Household water checks',
@@ -75,6 +76,9 @@ const OPEN_API_PATHS = [
   '/api/point/{id}',
   '/api/compare/metrics?west=&south=&east=&north=',
   '/api/tiles/ninjas/',
+  '/api/nukkad/ward?lat=&lng=',
+  '/api/oaq/ward?lat=&lng=',
+  '/api/oaq/stations',
 ];
 
 const fmt = (n) => {
@@ -157,14 +161,42 @@ export default function DataPage({ onHome, onExplore, onCompare, onOpenMap, onSt
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/tiles/filters`);
+        const [res, oaqRes] = await Promise.all([
+          fetch(`${API_BASE}/api/tiles/filters`),
+          fetch(oaqProvidersApiUrl()).catch(() => null),
+        ]);
         const data = await res.json();
+        const oaqData = oaqRes && oaqRes.ok ? await oaqRes.json().catch(() => null) : null;
         if (cancelled || !data) return;
+        let categories = Array.isArray(data.categories) ? data.categories.map((c) => ({
+          ...c,
+          subcategories: Array.isArray(c.subcategories) ? [...c.subcategories] : [],
+        })) : [];
+        let total = Number(data.total) || 0;
+        const oaqCount = Number(oaqData?.freshStations) || 0;
+        if (oaqCount > 0) {
+          total += oaqCount;
+          const climateIdx = categories.findIndex((c) => c.name === 'Climate');
+          if (climateIdx >= 0) {
+            const c = categories[climateIdx];
+            categories[climateIdx] = {
+              ...c,
+              count: (Number(c.count) || 0) + oaqCount,
+              subcategories: [...c.subcategories, { name: 'Air Quality', count: oaqCount }],
+            };
+          } else {
+            categories.push({
+              name: 'Climate',
+              count: oaqCount,
+              subcategories: [{ name: 'Air Quality', count: oaqCount }],
+            });
+          }
+        }
         setFilters({
           loading: false,
           error: false,
-          total: data.total,
-          categories: Array.isArray(data.categories) ? data.categories : [],
+          total,
+          categories,
         });
       } catch {
         if (!cancelled) setFilters((s) => ({ ...s, loading: false, error: true }));
@@ -362,6 +394,18 @@ export default function DataPage({ onHome, onExplore, onCompare, onOpenMap, onSt
                 <li key={path}><code>{path}</code></li>
               ))}
             </ul>
+            <p className="sd-small">
+              Live ward air quality is sourced from{' '}
+              <a href="https://oaq.notf.in/documentation/api" target="_blank" rel="noopener noreferrer">
+                OAQ (NOTF)
+              </a>{' '}
+              (CPCB CAAQMS, Google AirView+, OAQ Bengaluru, CSTEP Airnet, Aurassure) and ward civic
+              context from{' '}
+              <a href="https://nukkad.s1d.me" target="_blank" rel="noopener noreferrer">
+                Nukkad
+              </a>
+              .
+            </p>
             <p className="sd-small">
               Please do not call the API in a fast loop. Ask the SamaajData team before heavy use.
             </p>

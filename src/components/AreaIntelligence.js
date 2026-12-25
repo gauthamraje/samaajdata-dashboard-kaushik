@@ -21,6 +21,7 @@ const VIEW_TYPE_LABELS = {
   StreetLights: 'Street light checks',
   Trees: 'Trees',
   Rainfall: 'Rainfall',
+  'Air Quality': 'Air quality monitors (OAQ)',
   Roads: 'Road checks',
   'Livelihood and Schemes': 'Livelihood & schemes',
   'Water Efficient Zone': 'Water-efficient zones',
@@ -30,8 +31,8 @@ const citizenTypeLabel = (type, issueConfig = {}) =>
   VIEW_TYPE_LABELS[type] || issueConfig[type]?.label || type;
 import AreaComparison from './AreaComparison';
 import CitySummaryCard from './CitySummaryCard';
-import { NukkadWardFactsGrid, NukkadWardSections } from './NukkadWardDetails';
-import API_BASE from '../config';
+import { NukkadWardFactsGrid, NukkadWardSections, OaqAirQualityCard } from './NukkadWardDetails';
+import API_BASE, { oaqStationsApiUrl } from '../config';
 import { isPlaceBucket, matchesDatasetFilters } from '../utils/placeIssueBuckets';
 
 // Google-tier smart number formatter — preserves granularity below 10K
@@ -264,6 +265,39 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
     if (!bounds) return;
     setPlacesList({ type, items: [], total: 0, truncated: false, loading: true, error: null });
     try {
+      if (type === 'Air Quality') {
+        const qs = new URLSearchParams({
+          west: String(bounds.west),
+          south: String(bounds.south),
+          east: String(bounds.east),
+          north: String(bounds.north),
+        });
+        const res = await fetch(`${oaqStationsApiUrl()}?${qs}`);
+        if (!res.ok) throw new Error('Failed to load air quality monitors');
+        const data = await res.json();
+        const features = Array.isArray(data?.features) ? data.features : [];
+        const points = features.slice(0, 40).map((f) => {
+          const p = f.properties || {};
+          const [lng, lat] = f.geometry?.coordinates || [];
+          return {
+            id: `oaq-${p.id || `${lat}-${lng}`}`,
+            label: p.name || 'Air quality monitor',
+            subcategory: `AQI ${p.aqi} · ${p.band}`,
+            category: p.providerLabel || 'OAQ',
+            lat,
+            lng,
+          };
+        });
+        setPlacesList({
+          type,
+          items: points,
+          total: features.length,
+          truncated: features.length > 40,
+          loading: false,
+          error: null,
+        });
+        return;
+      }
       const qs = new URLSearchParams({
         west: String(bounds.west),
         south: String(bounds.south),
@@ -718,6 +752,7 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                         <NukkadWardFactsGrid
                           nukkadData={selectedWard.nukkadData}
                           nukkadLoading={selectedWard.nukkadLoading}
+                          oaqAir={selectedWard.oaqAir || selectedWard.nukkadData?.oaqAir || null}
                           wardProps={p}
                           onOpenSection={handleOpenNukkadSection}
                         />
@@ -746,6 +781,13 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                           </p>
                         </div>
                       )}
+
+                      {/* Ward-level / nearby Air Quality from NOTF OAQ (with Nukkad fallback) */}
+                      <OaqAirQualityCard
+                        oaqAir={selectedWard.oaqAir || selectedWard.nukkadData?.oaqAir || null}
+                        nukkadAir={selectedWard.nukkadData?.air || null}
+                        loading={selectedWard.oaqLoading}
+                      />
 
                       {/* Inline Nukkad sections (street checks, representatives, schools, services, booths) */}
                       {!isAc && (
@@ -839,7 +881,7 @@ export default function AreaIntelligence({ activeAreaIssues, activeAreaActions =
                       </div>
 
                       <p className="text-[10px] text-[#9C978D] leading-relaxed">
-                        SamaajData counts use the boundary’s map box (approx). Nukkad ward data is matched to the ward.
+                        SamaajData counts use the boundary’s map box (approx). Nukkad ward data is matched to the ward; air quality is sourced from NOTF OAQ (oaq.notf.in).
                       </p>
                     </>
                   );

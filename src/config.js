@@ -70,4 +70,28 @@ export function nukkadSearchApiUrl(query, limit = 5) {
   return `${API_BASE}/api/nukkad/search?${params.toString()}`;
 }
 
+export const OAQ_BASE_URL = 'https://oaq.notf.in';
+export const OAQ_DOCS_URL = 'https://oaq.notf.in/documentation/api';
+
+export function oaqWardApiUrl({ lat, lng, bbox } = {}) {
+  const params = new URLSearchParams();
+  if (Number.isFinite(lat)) params.set('lat', String(lat));
+  if (Number.isFinite(lng)) params.set('lng', String(lng));
+  if (bbox && Number.isFinite(bbox.west) && Number.isFinite(bbox.south) && Number.isFinite(bbox.east) && Number.isFinite(bbox.north)) {
+    params.set('west', String(bbox.west));
+    params.set('south', String(bbox.south));
+    params.set('east', String(bbox.east));
+    params.set('north', String(bbox.north));
+  }
+  return `${API_BASE}/api/oaq/ward?${params.toString()}`;
+}
+
+export function oaqProvidersApiUrl() {
+  return `${API_BASE}/api/oaq/providers`;
+}
+
+export function oaqStationsApiUrl() {
+  return `${API_BASE}/api/oaq/stations`;
+}
+
 export default API_BASE;
